@@ -64,6 +64,7 @@
     let courierLocationRequestPromise = null;
     let courierLocationRequestedAt = 0;
     let courierAvailableOffers = [];
+    let courierOfferCountdown = null;
     let clientLocationChannel = null;
     let clientOrdersChannel = null;
     let clientTrackingOrderId = null;
@@ -277,6 +278,42 @@
         if (section) section.classList.toggle('hidden', !visible);
     }
 
+    function stopCourierOfferCountdown(orderId) {
+        if (!courierOfferCountdown || (orderId && courierOfferCountdown.orderId !== orderId)) return;
+        if (courierOfferCountdown.interval) clearInterval(courierOfferCountdown.interval);
+        courierOfferCountdown.interval = null;
+        courierOfferCountdown.finished = true;
+    }
+
+    function updateCourierOfferCountdown(countdown) {
+        if (courierOfferCountdown !== countdown) return;
+        const remainingMs = countdown.deadline - Date.now();
+        const seconds = Math.max(0, Math.ceil(remainingMs / 1000));
+        const counter = document.getElementById('courier-offer-countdown');
+        const progress = document.querySelector('.courier-offer-progress');
+        if (counter) counter.textContent = `${seconds}s`;
+        if (progress) progress.style.setProperty('--offer-progress', `${Math.max(0, remainingMs / 10000) * 100}%`);
+
+        if (remainingMs <= 0 && !countdown.finished) {
+            stopCourierOfferCountdown(countdown.orderId);
+            window.recusarPedido(countdown.orderId);
+        }
+    }
+
+    function startCourierOfferCountdown(orderId) {
+        if (courierOfferCountdown?.orderId === orderId) return;
+        stopCourierOfferCountdown();
+        courierOfferCountdown = {
+            orderId,
+            deadline: Date.now() + 10000,
+            interval: null,
+            finished: false
+        };
+        const countdown = courierOfferCountdown;
+        updateCourierOfferCountdown(countdown);
+        countdown.interval = setInterval(() => updateCourierOfferCountdown(countdown), 100);
+    }
+
     function renderCourierOffer(order) {
         const offerCard = document.getElementById('courier-offer-card');
         const historyPanel = document.getElementById('courier-delivery-history-panel');
@@ -285,7 +322,11 @@
         const hasOffer = Boolean(order);
         offerCard.classList.toggle('hidden', !hasOffer);
         historyPanel.classList.toggle('hidden', hasOffer);
-        if (!hasOffer) return;
+        if (!hasOffer) {
+            stopCourierOfferCountdown();
+            courierOfferCountdown = null;
+            return;
+        }
 
         const distance = Number(order.distance_km);
         document.getElementById('courier-offer-amount').textContent = money(order.courier_amount);
@@ -295,8 +336,15 @@
         document.getElementById('courier-offer-dropoff-address').textContent = order.dropoff_address;
         document.getElementById('courier-offer-vehicle').textContent = order.vehicle_type === 'bicycle' ? 'Bicicleta' : 'Motocicleta';
         document.getElementById('courier-offer-id').textContent = `#${order.id}`;
-        document.getElementById('courier-offer-accept').onclick = () => window.aceitarPedido(order.id);
-        document.getElementById('courier-offer-reject').onclick = () => window.recusarPedido(order.id);
+        document.getElementById('courier-offer-accept').onclick = () => {
+            stopCourierOfferCountdown(order.id);
+            window.aceitarPedido(order.id);
+        };
+        document.getElementById('courier-offer-reject').onclick = () => {
+            stopCourierOfferCountdown(order.id);
+            window.recusarPedido(order.id);
+        };
+        startCourierOfferCountdown(order.id);
     }
 
     function showNextCourierOffer() {
@@ -1541,6 +1589,7 @@
     }
 
     async function aceitarPedido(id) {
+        stopCourierOfferCountdown(id);
         const { error } = await app.client.rpc('accept_delivery', { p_order_id: id });
         if (error) {
             fail(error, 'Não foi possível aceitar a solicitação');
@@ -1553,6 +1602,7 @@
     }
 
     async function recusarPedido(id) {
+        stopCourierOfferCountdown(id);
         const { error } = await app.client.rpc('respond_to_delivery', { p_order_id: id, p_response: 'rejected' });
         if (error) {
             fail(error, 'Não foi possível recusar a solicitação');
