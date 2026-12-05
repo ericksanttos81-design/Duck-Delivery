@@ -1,0 +1,1592 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Duck Delivery - Entregas Rápidas de Moto e Bicicleta</title>
+    <!-- Tailwind CSS for Responsive Layouts & Styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            50: '#f0f9ff',
+                            100: '#e0f2fe',
+                            400: '#38bdf8',
+                            500: '#0284c7',
+                            600: '#0369a1',
+                            700: '#075985',
+                            900: '#0c4a6e',
+                        },
+                        duck: {
+                            yellow: '#facc15',
+                            orange: '#f97316',
+                        },
+                        dark: {
+                            800: '#1e293b',
+                            900: '#0f172a',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Leaflet CSS & JS for OpenStreetMap Interactive Map Integration -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        #map {
+            height: 100%;
+            width: 100%;
+            min-height: 350px;
+            border-radius: 0.75rem;
+            z-index: 10;
+        }
+        body.visitor-map-mode {
+            height: 100vh;
+            overflow: hidden;
+        }
+        body.visitor-map-mode > header {
+            flex: 0 0 auto;
+        }
+        body.visitor-map-mode > main {
+            display: flex;
+            flex: 1 1 auto;
+            flex-direction: column;
+            width: 100%;
+            max-width: none;
+            min-height: 0;
+            padding: 0;
+        }
+        body.visitor-map-mode #app-message:not(.hidden) {
+            flex: 0 0 auto;
+            margin: 0.5rem;
+        }
+        body.visitor-map-mode #view-cliente {
+            display: flex;
+            flex: 1 1 auto;
+            flex-direction: column;
+            min-height: 0;
+            gap: 0;
+        }
+        body.visitor-map-mode #client-main-grid {
+            display: flex;
+            flex: 1 1 auto;
+            min-height: 0;
+            margin: 0;
+        }
+        body.visitor-map-mode #client-request-panel,
+        body.visitor-map-mode #client-orders-panel,
+        body.visitor-map-mode #role-switching-tabs,
+        body.visitor-map-mode #role-switching-tabs-mobile,
+        body.visitor-map-mode #client-map-heading,
+        body.visitor-map-mode #client-tracking-status,
+        body.visitor-map-mode #client-map-hint,
+        body.visitor-map-mode > footer {
+            display: none;
+        }
+        body.visitor-map-mode #client-map-column,
+        body.visitor-map-mode #client-map-card,
+        body.visitor-map-mode #client-map-container {
+            display: flex;
+            flex: 1 1 auto;
+            min-height: 0;
+        }
+        body.visitor-map-mode #client-map-column {
+            width: 100%;
+        }
+        body.visitor-map-mode #client-map-card {
+            width: 100%;
+            padding: 0;
+            border: 0;
+            border-radius: 0;
+        }
+        body.visitor-map-mode #client-map-container {
+            min-height: 0;
+        }
+        body.visitor-map-mode #map {
+            min-height: 0;
+            border-radius: 0;
+        }
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        .duck-moto-marker {
+            background: #facc15;
+            border: 2px solid #fff;
+            border-radius: 50%;
+            box-shadow: 0 2px 6px rgb(15 23 42 / 35%);
+        }
+        #courier-work-area.courier-live-work-area:not(.hidden) {
+            position: fixed;
+            inset: 0;
+            z-index: 60;
+            overflow: hidden;
+            background: #e2e8f0;
+            padding: 0;
+            margin: 0;
+        }
+        #courier-work-area.courier-panel-open::after {
+            position: absolute;
+            inset: 0;
+            z-index: 10;
+            background: rgb(15 23 42 / 38%);
+            content: "";
+            pointer-events: none;
+        }
+        .courier-map-background {
+            position: absolute;
+            inset: 0;
+            z-index: 0;
+            display: block;
+            padding: 0;
+            border: 0;
+            border-radius: 0;
+        }
+        .courier-map-background.hidden {
+            display: none;
+        }
+        .courier-map-background #courier-map {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            min-height: 0;
+            border-radius: 0;
+        }
+        .courier-map-top {
+            position: absolute;
+            top: max(1rem, env(safe-area-inset-top));
+            left: 1rem;
+            right: 1rem;
+            z-index: 20;
+            display: grid;
+            grid-template-columns: auto minmax(0, 1fr) auto;
+            align-items: start;
+            gap: 0.75rem;
+            pointer-events: none;
+        }
+        .courier-map-top > * {
+            pointer-events: auto;
+        }
+        .courier-delivery-sheet {
+            position: absolute;
+            z-index: 30;
+            right: 1rem;
+            bottom: calc(6.5rem + env(safe-area-inset-bottom));
+            left: 1rem;
+            max-height: min(65vh, 38rem);
+            overflow-y: auto;
+            border: 1px solid rgb(226 232 240 / 90%);
+            border-radius: 1.25rem;
+            background: rgb(255 255 255 / 96%);
+            padding: 1rem;
+            box-shadow: 0 20px 50px rgb(15 23 42 / 20%);
+            backdrop-filter: blur(12px);
+        }
+        .courier-offer-card {
+            border: 1px solid #e9d5ff;
+            border-radius: 1rem;
+            background: #faf7ff;
+            box-shadow: 0 12px 35px rgb(15 23 42 / 12%);
+        }
+        .courier-offer-route {
+            position: relative;
+            border-left: 2px dotted #a78bfa;
+        }
+        .courier-offer-progress {
+            background: conic-gradient(#16a34a 0 25%, #cbd5e1 25% 75%, #ef4444 75% 100%);
+        }
+        .courier-bottom-nav {
+            position: absolute;
+            z-index: 40;
+            right: 1rem;
+            bottom: max(1rem, env(safe-area-inset-bottom));
+            left: 1rem;
+            display: grid;
+            grid-template-columns: 1fr 1.2fr 1fr;
+            align-items: center;
+            border: 1px solid rgb(226 232 240 / 90%);
+            border-radius: 1.25rem;
+            background: rgb(255 255 255 / 95%);
+            padding: 0.5rem;
+            box-shadow: 0 12px 35px rgb(15 23 42 / 18%);
+            backdrop-filter: blur(12px);
+        }
+        body:has(#courier-work-area.courier-live-work-area:not(.hidden)) #app-message:not(.hidden) {
+            position: fixed;
+            top: calc(env(safe-area-inset-top) + 7rem);
+            right: 1rem;
+            left: 1rem;
+            z-index: 80;
+            margin: 0;
+        }
+        @media (min-width: 640px) {
+            .courier-map-top {
+                top: 1.5rem;
+                right: 1.5rem;
+                left: 1.5rem;
+                grid-template-columns: auto minmax(12rem, 18rem) auto;
+                justify-content: space-between;
+            }
+            .courier-delivery-sheet {
+                right: 1.5rem;
+                bottom: 6.5rem;
+                left: auto;
+                width: min(30rem, calc(100vw - 3rem));
+                max-height: min(70vh, 42rem);
+                padding: 1.25rem;
+            }
+            .courier-bottom-nav {
+                right: auto;
+                bottom: 1.5rem;
+                left: 50%;
+                width: min(27rem, calc(100vw - 3rem));
+                transform: translateX(-50%);
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col justify-between">
+
+    <svg aria-hidden="true" class="hidden" xmlns="http://www.w3.org/2000/svg">
+        <symbol id="duck-moto-icon" viewBox="0 0 64 64">
+            <circle cx="14" cy="49" r="9" fill="#1e293b"/>
+            <circle cx="14" cy="49" r="5" fill="#f8fafc"/>
+            <circle cx="14" cy="49" r="2" fill="#0369a1"/>
+            <circle cx="50" cy="49" r="9" fill="#1e293b"/>
+            <circle cx="50" cy="49" r="5" fill="#f8fafc"/>
+            <circle cx="50" cy="49" r="2" fill="#0369a1"/>
+            <path d="M14 49 22 40h12l7 9h8l-5-17m-11 8 8-12m-5 5 10 1m2-2 5-7h5" fill="none" stroke="#0c4a6e" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5"/>
+            <path d="M20 39q5-5 13-3l9 3q4 2 4 7l-12 2-9-2-5-3z" fill="#0284c7" stroke="#0c4a6e" stroke-linejoin="round" stroke-width="1.5"/>
+            <path d="m43 35 5 1 4 4-7-1z" fill="#facc15"/>
+            <path d="M18 31c0-5 5-8 12-7 6 1 11 5 11 10 0 4-5 7-12 7-6 0-11-3-11-10" fill="#ffffff"/>
+            <path d="M25 29c4-3 9-1 10 3-3 3-7 4-11 2" fill="#e2e8f0"/>
+            <circle cx="36" cy="19" r="9" fill="#ffffff"/>
+            <path d="m43 17 10 3-10 4z" fill="#f97316"/>
+            <circle cx="38" cy="17" r="1.3" fill="#1e293b"/>
+        </symbol>
+    </svg>
+
+    <!-- HEADER / NAVIGATION -->
+    <header class="bg-dark-900 text-white sticky top-0 z-50 shadow-md border-b border-slate-800">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <!-- Logo Duck Delivery -->
+                <div class="flex items-center space-x-3 cursor-pointer" onclick="switchTab('cliente')">
+                    <img src="assets/duck-delivery-logo.png" alt="Pato pilotando uma moto - Duck Delivery" class="w-12 h-12 object-cover rounded-xl shadow-lg shadow-brand-500/30">
+                    <div>
+                        <span class="font-black text-xl tracking-tight text-white">Duck<span class="text-brand-400">Delivery</span></span>
+                        <span class="block text-[9px] text-slate-400 uppercase tracking-widest -mt-1 font-semibold">Entregas Rápidas</span>
+                    </div>
+                </div>
+
+                <!-- Role Switching Tabs (Fast Navigation) -->
+                <nav id="role-switching-tabs" class="hidden md:flex space-x-1 bg-dark-800 p-1 rounded-xl border border-slate-700">
+                    <button id="nav-cliente" onclick="switchTab('cliente')" class="px-4 py-1.5 rounded-lg text-sm font-medium transition-all text-white bg-brand-500 shadow">
+                        <i class="fa-solid fa-user mr-1.5"></i> Cliente
+                    </button>
+                    <button id="nav-entregador" onclick="switchTab('entregador')" class="px-4 py-1.5 rounded-lg text-sm font-medium transition-all text-slate-300 hover:text-white">
+                        <i class="fa-solid fa-motorcycle mr-1.5"></i> Entregador
+                    </button>
+                    <button id="nav-admin" onclick="switchTab('admin')" class="hidden px-4 py-1.5 rounded-lg text-sm font-medium transition-all text-slate-300 hover:text-white">
+                        <i class="fa-solid fa-chart-line mr-1.5"></i> Admin
+                    </button>
+                </nav>
+
+                <!-- User Profile / Auth Area -->
+                <div class="flex items-center space-x-3">
+                    <div id="logged-user-info" class="text-right hidden sm:block">
+                        <p id="current-user-name" class="text-xs font-bold text-white">Visitante</p>
+                        <p id="current-user-role" class="text-[10px] text-slate-400 capitalize">Cliente</p>
+                    </div>
+                    <button onclick="handleAuthButton()" class="bg-brand-500 hover:bg-brand-600 text-white text-sm font-medium px-4 py-2 rounded-xl transition duration-200 shadow-sm flex items-center">
+                        <i class="fa-solid fa-right-to-bracket mr-1.5"></i> <span id="auth-btn-label">Entrar</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Mobile Navigation -->
+            <div id="role-switching-tabs-mobile" class="md:hidden flex justify-around py-2 border-t border-slate-800 text-xs">
+                <button id="nav-cliente-mobile" onclick="switchTab('cliente')" class="text-brand-400 flex flex-col items-center py-1">
+                    <i class="fa-solid fa-user text-base mb-0.5"></i> Cliente
+                </button>
+                <button id="nav-entregador-mobile" onclick="switchTab('entregador')" class="text-slate-400 flex flex-col items-center py-1">
+                    <i class="fa-solid fa-motorcycle text-base mb-0.5"></i> Entregador
+                </button>
+                <button id="nav-admin-mobile" onclick="switchTab('admin')" class="hidden text-slate-400 flex flex-col items-center py-1">
+                    <i class="fa-solid fa-chart-line text-base mb-0.5"></i> Admin
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- MAIN CONTENT CONTAINER -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-grow w-full">
+        <div id="app-message" class="hidden mb-4 rounded-xl px-4 py-3 text-sm" role="status" aria-live="polite"></div>
+
+        <!-- ==================== VIEW 1: TELA DO CLIENTE ==================== -->
+        <section id="view-cliente" class="space-y-6">
+            <!-- Hero / Order Bar -->
+            <div id="client-main-grid" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+                <!-- Left Panel: Form Request -->
+                <div id="client-request-panel" class="lg:col-span-5 bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col justify-between">
+                    <div>
+                        <div class="flex justify-between items-center mb-5">
+                            <h2 class="text-xl font-bold text-dark-900 flex items-center">
+                                <i class="fa-solid fa-box text-brand-500 mr-2"></i> Nova Solicitação
+                            </h2>
+                            <span class="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded-lg">Duck Fast Express</span>
+                        </div>
+
+                        <form id="form-pedido" onsubmit="event.preventDefault(); criarPedido();" class="space-y-4">
+                            <!-- Endereço Coleta -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">Origem (Coleta)</label>
+                                <div class="relative">
+                                    <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400">
+                                        <i class="fa-solid fa-circle-dot text-emerald-500"></i>
+                                    </span>
+                                    <input type="text" id="origem" required placeholder="Ex: Av. Pedro II, Centro, São Luís - MA" 
+                                        onchange="buscarEAtualizarRota()"
+                                        class="w-full pl-9 pr-3 py-2.5 text-sm rounded-xl border border-slate-200 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition">
+                                </div>
+                            </div>
+
+                            <!-- Endereço Destino -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">Destino (Entrega)</label>
+                                <div class="relative">
+                                    <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400">
+                                        <i class="fa-solid fa-location-dot text-rose-500"></i>
+                                    </span>
+                                    <input type="text" id="destino" required placeholder="Ex: Av. Colares Moreira, Renascença, São Luís - MA" 
+                                        onchange="buscarEAtualizarRota()"
+                                        class="w-full pl-9 pr-3 py-2.5 text-sm rounded-xl border border-slate-200 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition">
+                                </div>
+                            </div>
+
+                            <!-- Descrição do Objeto -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">O que vamos entregar?</label>
+                                <input type="text" id="descricao" required placeholder="Ex: Chaves, documentos, encomendas, pacotes" 
+                                    class="w-full px-3 py-2.5 text-sm rounded-xl border border-slate-200 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition">
+                            </div>
+
+                            <!-- Observações -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">Observações / Instruções</label>
+                                <textarea id="observacoes" rows="2" placeholder="Ex: Falar com o porteiro ou deixar na recepção..." 
+                                    class="w-full px-3 py-2.5 text-sm rounded-xl border border-slate-200 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition"></textarea>
+                            </div>
+
+                            <!-- Escolha do Veículo -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-2">Selecione o Veículo</label>
+                                <div class="grid grid-cols-2 gap-3">
+                                    <label id="card-moto" onclick="selecionarVeiculo('moto')" class="cursor-pointer border-2 border-brand-500 bg-brand-50/50 p-3 rounded-xl flex items-center space-x-3 transition">
+                                        <input type="radio" name="veiculo" value="moto" checked class="hidden">
+                                        <div class="bg-brand-500 text-white p-2 rounded-lg">
+                                            <i class="fa-solid fa-motorcycle text-lg"></i>
+                                        </div>
+                                        <div>
+                                            <p class="font-bold text-sm text-dark-900">Moto</p>
+                                            <p class="text-xs text-slate-500">Até 20 kg • Rápido</p>
+                                        </div>
+                                    </label>
+
+                                    <label id="card-bike" onclick="selecionarVeiculo('bicicleta')" class="cursor-pointer border border-slate-200 p-3 rounded-xl flex items-center space-x-3 transition hover:border-slate-300">
+                                        <input type="radio" name="veiculo" value="bicicleta" class="hidden">
+                                        <div class="bg-slate-200 text-slate-700 p-2 rounded-lg">
+                                            <i class="fa-solid fa-bicycle text-lg"></i>
+                                        </div>
+                                        <div>
+                                            <p class="font-bold text-sm text-dark-900">Bicicleta</p>
+                                            <p class="text-xs text-slate-500">Até 7 kg • Ecológico</p>
+                                        </div>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <!-- Informar ou Simular Distância -->
+                            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 flex justify-between items-center text-xs">
+                                <span class="text-slate-600 font-medium">Distância Estimada (KM):</span>
+                                <div class="flex items-center space-x-2">
+                                    <input type="number" id="distancia-simulated" min="1" max="100" value="5" onchange="atualizarEstimativa()" class="w-16 px-2 py-1 bg-white border border-slate-300 rounded text-center font-bold">
+                                    <span class="text-slate-500 font-bold">KM</span>
+                                </div>
+                            </div>
+
+                            <!-- Resumo do Preço e Botão Submit -->
+                            <div class="bg-dark-900 text-white p-4 rounded-xl flex items-center justify-between mt-4">
+                                <div>
+                                    <p class="text-xs text-slate-400">Total Estimado</p>
+                                    <p id="estimativa-preco" class="text-2xl font-black text-duck-yellow">R$ 15,00</p>
+                                    <p id="estimativa-tempo" class="text-xs text-slate-300">Tempo est.: ~20 min</p>
+                                </div>
+                                <button type="submit" class="bg-brand-500 hover:bg-brand-600 text-white font-bold px-5 py-3 rounded-xl shadow-lg shadow-brand-500/30 transition transform active:scale-95 text-sm flex items-center">
+                                    Chamar Duck <i class="fa-solid fa-feather-pointed ml-2"></i>
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Right Panel: Interactive Map & Live Track -->
+                <div id="client-map-column" class="lg:col-span-7 flex flex-col space-y-4">
+                    <div id="client-map-card" class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 flex-grow flex flex-col">
+                        <div id="client-map-heading" class="flex justify-between items-center mb-3">
+                            <h3 class="font-bold text-slate-800 text-sm flex items-center">
+                                <i class="fa-solid fa-map-location-dot text-brand-500 mr-2"></i> Mapa de Entregas & Ruas (Tempo Real)
+                            </h3>
+                            <span class="text-xs text-slate-500 flex items-center">
+                                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping mr-1.5"></span> OpenStreetMap
+                            </span>
+                        </div>
+                        <div id="client-map-container" class="flex-grow min-h-[350px] relative">
+                            <div id="map"></div>
+                        </div>
+                        <p id="client-tracking-status" role="status" aria-live="polite" class="text-xs text-slate-500 mt-2">Quando um entregador aceitar sua entrega, acompanhe a localização em tempo real.</p>
+                        <p id="client-map-hint" class="text-xs text-slate-400 mt-2 italic flex items-center">
+                            <i class="fa-solid fa-circle-info mr-1"></i> Digite endereços com rua e cidade para pesquisar automaticamente no mapa.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Client Orders List / History -->
+            <div id="client-orders-panel" class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-lg font-bold text-dark-900 flex items-center">
+                        <i class="fa-solid fa-clock-rotate-left text-brand-500 mr-2"></i> Meus Pedidos Recentes
+                    </h3>
+                    <button onclick="carregarPedidosCliente()" class="text-xs text-brand-500 hover:underline font-medium">
+                        <i class="fa-solid fa-rotate-right mr-1"></i> Atualizar
+                    </button>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-sm border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50 text-slate-500 text-xs uppercase border-b border-slate-200">
+                                <th class="py-3 px-4">Cód. Pedido</th>
+                                <th class="py-3 px-4">Origem / Destino</th>
+                                <th class="py-3 px-4">Veículo</th>
+                                <th class="py-3 px-4">Valor</th>
+                                <th class="py-3 px-4">Status</th>
+                                <th class="py-3 px-4 text-right">Ação</th>
+                            </tr>
+                        </thead>
+                        <tbody id="lista-pedidos-cliente" class="divide-y divide-slate-100">
+                            <!-- Dynamic rows -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+
+        <!-- ==================== VIEW 2: TELA DO ENTREGADOR ==================== -->
+        <section id="view-entregador" class="hidden space-y-6">
+            <div id="courier-registration-required" class="bg-white p-6 rounded-2xl border border-slate-200">
+                <h2 class="text-xl font-bold text-dark-900">Área exclusiva para entregadores</h2>
+                <p class="text-sm text-slate-600 mt-2">Entre ou crie uma conta de entregador para enviar seus dados e acompanhar a análise administrativa.</p>
+                <button onclick="startCourierSignup()" class="mt-4 bg-brand-500 text-white font-bold px-4 py-2 rounded-xl">Cadastrar como entregador</button>
+                <button onclick="openAuthModal('login')" class="mt-4 ml-2 text-brand-600 font-semibold">Já tenho cadastro</button>
+            </div>
+
+            <div id="courier-dashboard" class="hidden space-y-6">
+                <div id="courier-status-card" class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100"></div>
+
+                <div id="courier-profile-card" class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+                    <h2 class="text-lg font-bold text-dark-900 mb-1">Cadastro e documentos</h2>
+                    <p class="text-xs text-slate-500 mb-4">Os documentos ficam em armazenamento privado e só você e a administração podem acessá-los.</p>
+                    <form id="courier-profile-form" onsubmit="event.preventDefault(); salvarPerfilEntregador();" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Nome</label>
+                            <input id="courier-profile-name" required maxlength="120" class="w-full px-3 py-2 text-sm border rounded-xl">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Telefone</label>
+                            <input id="courier-profile-phone" type="tel" required maxlength="30" class="w-full px-3 py-2 text-sm border rounded-xl">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Veículo</label>
+                            <select id="courier-vehicle-type" onchange="atualizarCamposVeiculo()" class="w-full px-3 py-2 text-sm border rounded-xl">
+                                <option value="motorcycle">Motocicleta</option>
+                                <option value="bicycle">Bicicleta</option>
+                            </select>
+                        </div>
+                        <div id="courier-motorcycle-fields" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Placa</label>
+                                <input id="courier-plate" maxlength="10" placeholder="ABC1D23" class="w-full px-3 py-2 text-sm border rounded-xl uppercase">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Modelo / ano / cor</label>
+                                <input id="courier-vehicle-info" maxlength="120" placeholder="Ex.: Honda CG 160, 2022, preta" class="w-full px-3 py-2 text-sm border rounded-xl">
+                            </div>
+                        </div>
+                        <div class="md:col-span-2">
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Documentos para análise (PDF, JPG ou PNG; até 10 MB cada)</label>
+                            <input id="courier-documents" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" multiple class="w-full px-3 py-2 text-sm border rounded-xl">
+                        </div>
+                        <div class="md:col-span-2 flex flex-wrap gap-3">
+                            <button id="courier-save-profile" type="submit" class="bg-brand-500 hover:bg-brand-600 text-white font-bold px-4 py-2 rounded-xl">Salvar perfil e enviar documentos</button>
+                            <button type="button" onclick="carregarPainelEntregador()" class="border border-slate-200 text-slate-700 font-semibold px-4 py-2 rounded-xl">Atualizar status</button>
+                        </div>
+                    </form>
+                </div>
+
+                <div id="courier-work-area" class="hidden courier-work-area">
+                    <div id="courier-map-section" class="hidden courier-map-background" aria-label="Mapa do entregador">
+                        <div id="courier-map" class="w-full h-80 rounded-xl"></div>
+                    </div>
+
+                    <div class="courier-map-top">
+                        <button type="button" onclick="alternarPainelEntregador('entregas')" aria-label="Abrir entregas e histórico" class="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-slate-800 shadow-lg">
+                            <i class="fa-solid fa-bars text-lg" aria-hidden="true"></i>
+                        </button>
+                        <div class="rounded-2xl bg-white px-4 py-2.5 shadow-lg">
+                            <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Ganhos pendentes</p>
+                            <p id="courier-earnings-pending" class="text-xl font-black text-slate-900">R$ 0,00</p>
+                        </div>
+                        <label for="toggle-online" class="flex h-12 cursor-pointer items-center gap-2 rounded-2xl bg-white px-3 shadow-lg">
+                            <span id="status-online-text" class="text-xs font-bold text-slate-500">OFFLINE</span>
+                            <span class="relative inline-flex h-6 w-11 items-center">
+                                <input type="checkbox" id="toggle-online" onchange="toggleOnlineEntregador(this.checked)" class="peer sr-only">
+                                <span class="absolute inset-0 rounded-full bg-slate-300 transition peer-checked:bg-emerald-500"></span>
+                                <span class="absolute left-0.5 h-5 w-5 rounded-full bg-white shadow transition peer-checked:translate-x-5"></span>
+                            </span>
+                        </label>
+                    </div>
+
+                    <p id="courier-map-status" role="status" aria-live="polite" class="absolute left-4 top-20 z-10 max-w-[calc(100%-2rem)] truncate rounded-xl bg-white/90 px-3 py-2 text-xs text-slate-600 shadow sm:left-6 sm:top-24"></p>
+
+                    <div id="courier-delivery-panel" class="courier-delivery-sheet hidden">
+                        <article id="courier-offer-card" class="courier-offer-card hidden p-4 sm:p-5" aria-live="polite">
+                            <header class="border-b border-violet-100 pb-4 text-center">
+                                <p id="courier-offer-amount" class="text-3xl font-black tracking-tight text-slate-950">R$ 0,00</p>
+                                <div class="mt-2 flex items-center justify-center gap-5 text-sm font-semibold text-slate-700">
+                                    <span class="inline-flex items-center gap-2"><i class="fa-solid fa-flag text-brand-600" aria-hidden="true"></i><span id="courier-offer-distance">— km</span></span>
+                                    <span class="inline-flex items-center gap-2"><i class="fa-solid fa-location-dot text-brand-600" aria-hidden="true"></i><span>1 parada</span></span>
+                                </div>
+                            </header>
+                            <div class="space-y-4 py-4">
+                                <div class="flex gap-3">
+                                    <div class="flex w-5 shrink-0 flex-col items-center pt-1">
+                                        <i class="fa-solid fa-store text-sm text-slate-600" aria-hidden="true"></i>
+                                        <span class="courier-offer-route my-1 min-h-8 flex-1"></span>
+                                        <i class="fa-solid fa-flag text-sm text-slate-900" aria-hidden="true"></i>
+                                    </div>
+                                    <div class="min-w-0 flex-1 space-y-4 text-sm">
+                                        <div>
+                                            <p id="courier-offer-pickup-name" class="font-bold text-slate-900">Ponto de coleta</p>
+                                            <p id="courier-offer-pickup-address" class="mt-0.5 text-slate-600"></p>
+                                        </div>
+                                        <div>
+                                            <p class="font-bold text-slate-900">1ª parada</p>
+                                            <p id="courier-offer-dropoff-address" class="mt-0.5 text-slate-600"></p>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="grid grid-cols-3 gap-2 border-y border-violet-100 py-3 text-center text-xs font-semibold text-slate-700">
+                                    <span id="courier-offer-vehicle" class="rounded-full bg-white px-2 py-2"></span>
+                                    <span class="rounded-full bg-white px-2 py-2">Tarifa padrão</span>
+                                    <span class="rounded-full bg-white px-2 py-2">Pagamento não informado</span>
+                                </div>
+                                <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2 pt-1">
+                                    <button id="courier-offer-reject" type="button" class="flex flex-col items-center gap-1 rounded-xl py-2 text-rose-600 hover:bg-rose-50">
+                                        <i class="fa-solid fa-xmark text-3xl" aria-hidden="true"></i>
+                                        <span class="text-xs font-semibold">Recusar</span>
+                                    </button>
+                                    <div class="flex flex-col items-center gap-1">
+                                        <span class="courier-offer-progress flex h-16 w-16 items-center justify-center rounded-full p-1">
+                                            <span class="flex h-full w-full items-center justify-center rounded-full bg-[#faf7ff] text-xs font-bold text-slate-700">Oferta</span>
+                                        </span>
+                                        <span class="text-[10px] text-slate-500">disponível</span>
+                                    </div>
+                                    <button id="courier-offer-accept" type="button" class="flex flex-col items-center gap-1 rounded-xl py-2 text-emerald-600 hover:bg-emerald-50">
+                                        <i class="fa-solid fa-check text-3xl" aria-hidden="true"></i>
+                                        <span class="text-xs font-semibold">Aceitar</span>
+                                    </button>
+                                </div>
+                            </div>
+                            <footer class="border-t border-violet-100 pt-2 text-center text-[10px] text-slate-500">
+                                Pedido <span id="courier-offer-id"></span>
+                            </footer>
+                        </article>
+                        <div id="courier-delivery-history-panel">
+                            <div class="mb-4 flex items-center justify-between gap-3">
+                                <h2 class="text-lg font-black text-slate-900">Entregas e histórico</h2>
+                                <button type="button" onclick="alternarPainelEntregador('mapa')" aria-label="Fechar painel" class="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200">
+                                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                            <div class="mb-5 grid grid-cols-3 gap-2">
+                                <div class="rounded-xl bg-slate-50 p-3"><p class="text-[10px] uppercase text-slate-500">Concluídos</p><p id="courier-earnings-paid" class="mt-1 text-sm font-black text-emerald-700">R$ 0,00</p></div>
+                                <div class="rounded-xl bg-slate-50 p-3"><p class="text-[10px] uppercase text-slate-500">Entregas</p><p id="courier-deliveries-count" class="mt-1 text-sm font-black text-brand-700">0</p></div>
+                                <div class="rounded-xl bg-slate-50 p-3"><p class="text-[10px] uppercase text-slate-500">Avaliação</p><p id="courier-rating-average" class="mt-1 text-sm font-black text-amber-600">—</p></div>
+                            </div>
+                            <div class="space-y-4">
+                                <div id="courier-available-orders-section" class="rounded-2xl border border-slate-200 p-4">
+                                    <div class="mb-3 flex items-center justify-between"><h3 class="font-bold text-slate-900">Solicitações de entrega</h3><span id="badge-count-disponiveis" class="rounded-full bg-brand-100 px-2.5 py-0.5 text-xs font-bold text-brand-700">0</span></div>
+                                    <div id="container-pedidos-disponiveis" class="max-h-72 space-y-3 overflow-y-auto pr-1 custom-scrollbar"></div>
+                                </div>
+                                <div class="rounded-2xl border border-slate-200 p-4">
+                                    <h3 class="mb-3 font-bold text-slate-900">Entrega em andamento</h3>
+                                    <div id="container-entrega-ativa" class="rounded-xl bg-slate-50 p-4 text-center text-sm text-slate-500">Nenhuma entrega em andamento.</div>
+                                </div>
+                                <div class="rounded-2xl border border-slate-200 p-4">
+                                    <h3 class="mb-3 font-bold text-slate-900">Histórico de serviços</h3>
+                                    <div id="courier-history" class="space-y-3"><p class="text-sm text-slate-500">Nenhum serviço concluído.</p></div>
+                                </div>
+                                <div class="rounded-2xl border border-slate-200 p-4">
+                                    <h3 class="mb-3 font-bold text-slate-900">Avaliações recebidas</h3>
+                                    <div id="courier-ratings-list" class="space-y-3"><p class="text-sm text-slate-500">Ainda não há avaliações.</p></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <nav aria-label="Navegação do entregador" class="courier-bottom-nav">
+                        <button type="button" onclick="alternarPainelEntregador('mapa')" class="flex flex-col items-center gap-1 rounded-xl py-2 text-xs font-semibold text-slate-600">
+                            <i class="fa-solid fa-location-dot text-base" aria-hidden="true"></i>
+                            <span>Mapa</span>
+                        </button>
+                        <button type="button" onclick="document.getElementById('toggle-online').click()" class="mx-auto flex min-h-14 w-full max-w-36 flex-col items-center justify-center rounded-2xl bg-brand-600 px-3 py-2 text-white shadow-md transition hover:bg-brand-700">
+                            <i class="fa-solid fa-power-off text-base" aria-hidden="true"></i>
+                            <span id="courier-bottom-status" class="mt-0.5 text-xs font-bold">Offline</span>
+                        </button>
+                        <button type="button" onclick="alternarPainelEntregador('entregas')" class="flex flex-col items-center gap-1 rounded-xl py-2 text-xs font-semibold text-slate-600">
+                            <span class="relative"><i class="fa-solid fa-box text-base" aria-hidden="true"></i><span id="courier-nav-order-count" class="absolute -right-3 -top-2 min-w-4 rounded-full bg-rose-500 px-1 text-center text-[9px] font-bold leading-4 text-white">0</span></span>
+                            <span>Entregas</span>
+                        </button>
+                    </nav>
+                </div>
+            </div>
+        </section>
+
+
+        <!-- ==================== VIEW 3: PAINEL ADMINISTRATIVO ==================== -->
+        <section id="view-admin" class="hidden space-y-6">
+            <div class="overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-brand-900 p-6 text-white shadow-lg sm:p-8">
+                <div class="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <div class="mb-3 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-semibold text-sky-100">
+                            <span class="h-2 w-2 rounded-full bg-emerald-400"></span>
+                            Administração · 2 contas autorizadas
+                        </div>
+                        <h2 class="text-2xl font-black tracking-tight sm:text-3xl">Painel de gestão</h2>
+                        <p class="mt-2 text-sm text-slate-300">Operação, entregadores, usuários e financeiro em um só lugar.</p>
+                        <p class="mt-4 text-xs text-slate-300">Conectado como <strong id="admin-session-name" class="text-white">Administrador</strong></p>
+                    </div>
+                    <div class="flex flex-col items-start gap-3 sm:items-end">
+                        <button id="admin-refresh-button" type="button" onclick="carregarDashboardAdmin()" class="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-slate-900 shadow-sm transition hover:bg-sky-50 disabled:cursor-wait disabled:opacity-70">
+                            <i id="admin-refresh-icon" class="fa-solid fa-rotate"></i>
+                            <span id="admin-refresh-label">Atualizar painel</span>
+                        </button>
+                        <p class="text-xs text-slate-300">Última atualização: <span id="admin-last-updated">Aguardando dados</span></p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Key Metric Cards (KPIs) -->
+            <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6">
+                <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"><div class="mb-3 flex items-center justify-between"><p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Total de pedidos</p><span class="grid h-8 w-8 place-items-center rounded-xl bg-slate-100 text-slate-600"><i class="fa-solid fa-box"></i></span></div><p id="kpi-total-pedidos" class="text-2xl font-black text-slate-900">0</p></div>
+                <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"><div class="mb-3 flex items-center justify-between"><p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Em andamento</p><span class="grid h-8 w-8 place-items-center rounded-xl bg-amber-50 text-amber-600"><i class="fa-solid fa-truck-fast"></i></span></div><p id="kpi-em-andamento" class="text-2xl font-black text-amber-600">0</p></div>
+                <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"><div class="mb-3 flex items-center justify-between"><p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Concluídos</p><span class="grid h-8 w-8 place-items-center rounded-xl bg-emerald-50 text-emerald-600"><i class="fa-solid fa-circle-check"></i></span></div><p id="kpi-concluidos" class="text-2xl font-black text-emerald-600">0</p></div>
+                <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"><div class="mb-3 flex items-center justify-between"><p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Cancelados</p><span class="grid h-8 w-8 place-items-center rounded-xl bg-rose-50 text-rose-600"><i class="fa-solid fa-ban"></i></span></div><p id="kpi-cancelados" class="text-2xl font-black text-rose-600">0</p></div>
+                <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"><div class="mb-3 flex items-center justify-between"><p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Faturamento</p><span class="grid h-8 w-8 place-items-center rounded-xl bg-sky-50 text-sky-700"><i class="fa-solid fa-sack-dollar"></i></span></div><p id="kpi-faturamento" class="text-xl font-black text-brand-700">R$ 0,00</p></div>
+                <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"><div class="mb-3 flex items-center justify-between"><p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Clientes</p><span class="grid h-8 w-8 place-items-center rounded-xl bg-violet-50 text-violet-600"><i class="fa-solid fa-users"></i></span></div><p id="kpi-total-clientes" class="text-2xl font-black text-violet-600">0</p></div>
+                <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"><div class="mb-3 flex items-center justify-between"><p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Entregadores</p><span class="grid h-8 w-8 place-items-center rounded-xl bg-blue-50 text-blue-600"><i class="fa-solid fa-motorcycle"></i></span></div><p id="kpi-total-entregadores" class="text-2xl font-black text-blue-600">0</p></div>
+                <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"><div class="mb-3 flex items-center justify-between"><p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Entregadores online</p><span class="grid h-8 w-8 place-items-center rounded-xl bg-emerald-50 text-emerald-600"><i class="fa-solid fa-signal"></i></span></div><p id="kpi-entregadores-online" class="text-2xl font-black text-emerald-600">0</p></div>
+                <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"><div class="mb-3 flex items-center justify-between"><p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Comissões</p><span class="grid h-8 w-8 place-items-center rounded-xl bg-indigo-50 text-indigo-600"><i class="fa-solid fa-chart-line"></i></span></div><p id="kpi-comissoes" class="text-xl font-black text-indigo-600">R$ 0,00</p></div>
+                <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"><div class="mb-3 flex items-center justify-between"><p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Repasses pendentes</p><span class="grid h-8 w-8 place-items-center rounded-xl bg-amber-50 text-amber-600"><i class="fa-solid fa-clock"></i></span></div><p id="kpi-repasses-pendentes" class="text-xl font-black text-amber-600">R$ 0,00</p></div>
+                <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"><div class="mb-3 flex items-center justify-between"><p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Repasses concluídos</p><span class="grid h-8 w-8 place-items-center rounded-xl bg-emerald-50 text-emerald-600"><i class="fa-solid fa-money-bill-transfer"></i></span></div><p id="kpi-repasses-concluidos" class="text-xl font-black text-emerald-600">R$ 0,00</p></div>
+            </div>
+
+            <!-- Price Settings & User Management -->
+            <div class="grid grid-cols-1 gap-6 xl:grid-cols-12">
+                <!-- Tariff Configuration Card -->
+                <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-4 xl:p-6">
+                    <h3 class="text-base font-bold text-dark-900 mb-4 flex items-center">
+                        <i class="fa-solid fa-sliders text-brand-500 mr-2"></i> Configuração de Tarifas
+                    </h3>
+                    <form id="form-config-tarifas" onsubmit="event.preventDefault(); salvarTarifas();" class="space-y-4">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Taxa Mínima de Entrega (R$)</label>
+                            <input type="number" min="0" step="0.5" id="cfg-taxa-minima" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Preço por KM - Moto (R$)</label>
+                            <input type="number" min="0" step="0.1" id="cfg-km-moto" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Preço por KM - Bicicleta (R$)</label>
+                            <input type="number" min="0" step="0.1" id="cfg-km-bike" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Taxa adicional por entrega (R$)</label>
+                            <input type="number" min="0" step="0.1" id="cfg-taxa-adicional" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200">
+                        </div>
+                        <label class="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                            <input type="checkbox" id="cfg-comissao-ativa" class="rounded">
+                            Ativar comissão da plataforma e repasses
+                        </label>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Taxa da Plataforma (%)</label>
+                            <input type="number" min="0" max="100" id="cfg-taxa-plataforma" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200">
+                        </div>
+                        <label class="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                            <input type="checkbox" id="cfg-cancelamento-apos-aceite" class="rounded">
+                            Permitir cancelamento pelo cliente até a coleta
+                        </label>
+                        <button type="submit" class="w-full bg-brand-500 hover:bg-brand-600 text-white font-bold py-2.5 rounded-xl text-sm transition">
+                            Salvar Tarifas
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Global Order Monitor -->
+                <div class="space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-8 xl:p-6">
+                    <div class="border-b border-slate-100 pb-5">
+                        <h3 class="text-base font-bold text-dark-900 mb-4 flex items-center">
+                            <i class="fa-solid fa-id-card text-brand-500 mr-2"></i> Análise e gestão de entregadores
+                        </h3>
+                        <div id="admin-courier-review-list" class="space-y-3">
+                            <p class="text-xs text-slate-500">Nenhum cadastro pendente.</p>
+                        </div>
+                    </div>
+                    <div class="border-b border-slate-100 pb-5">
+                        <h3 class="text-base font-bold text-dark-900 mb-4">Pagamentos de entregadores</h3>
+                        <div id="admin-courier-earnings" class="space-y-3">
+                            <p class="text-xs text-slate-500">Nenhum pagamento pendente.</p>
+                        </div>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-bold text-dark-900 mb-4 flex items-center">
+                            <i class="fa-solid fa-globe text-brand-500 mr-2"></i> Monitor Geral de Pedidos
+                        </h3>
+                        <label class="block text-xs font-semibold text-slate-600 mb-2" for="admin-order-filter">Filtrar pedidos</label>
+                        <select id="admin-order-filter" onchange="filtrarPedidosAdmin()" class="mb-3 px-3 py-2 text-sm rounded-xl border border-slate-200">
+                            <option value="all">Todos</option>
+                            <option value="active">Ativos</option>
+                            <option value="delivered">Concluídos</option>
+                            <option value="cancelled">Cancelados</option>
+                        </select>
+                        <div class="overflow-x-auto max-h-[360px] overflow-y-auto rounded-xl border border-slate-100 custom-scrollbar">
+                            <table class="w-full text-left text-xs border-collapse">
+                                <thead>
+                                    <tr class="bg-slate-50 text-slate-500 uppercase border-b border-slate-200 sticky top-0">
+                                        <th class="py-2.5 px-3">ID</th>
+                                        <th class="py-2.5 px-3">Cliente</th>
+                                        <th class="py-2.5 px-3">Entregador</th>
+                                        <th class="py-2.5 px-3">Veículo</th>
+                                        <th class="py-2.5 px-3">Valor</th>
+                                        <th class="py-2.5 px-3">Status</th>
+                                        <th class="py-2.5 px-3">Detalhes</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="lista-pedidos-admin" class="divide-y divide-slate-100">
+                                    <!-- Dynamic rows -->
+                                </tbody>
+                            </table>
+                        </div>
+                        <button id="admin-orders-load-more" type="button" onclick="carregarMaisPedidosAdmin()" class="hidden mt-3 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Carregar mais pedidos</button>
+                    </div>
+
+                    <!-- User Management Section -->
+                    <div class="border-t border-slate-100 pt-5">
+                        <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                            <div>
+                                <h3 class="text-base font-bold text-dark-900 flex items-center">
+                                    <i class="fa-solid fa-users text-brand-500 mr-2"></i> Usuários cadastrados
+                                </h3>
+                                <p class="mt-1 text-xs text-slate-500"><span id="admin-user-count">0 usuários</span> · Status: Pendente, Aprovado ou Bloqueado. As contas administrativas são protegidas.</p>
+                            </div>
+                            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                <label class="relative">
+                                    <span class="sr-only">Buscar usuários</span>
+                                    <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                                    <input id="admin-user-search" type="search" oninput="filtrarUsuariosAdmin()" placeholder="Buscar nome ou e-mail" class="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-xs outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100">
+                                </label>
+                                <label>
+                                    <span class="sr-only">Filtrar usuários por perfil</span>
+                                    <select id="admin-user-role-filter" onchange="filtrarUsuariosAdmin()" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100">
+                                        <option value="all">Todos os perfis</option>
+                                        <option value="admin">Administradores</option>
+                                        <option value="client">Clientes</option>
+                                        <option value="courier">Entregadores</option>
+                                    </select>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="overflow-x-auto max-h-[320px] overflow-y-auto rounded-xl border border-slate-100 custom-scrollbar">
+                            <table class="w-full text-left text-xs border-collapse">
+                                <thead>
+                                    <tr class="bg-slate-50 text-slate-500 uppercase border-b border-slate-200 sticky top-0">
+                                        <th class="py-2 px-3">Nome</th>
+                                        <th class="py-2 px-3">E-mail</th>
+                                        <th class="py-2 px-3">Perfil</th>
+                                        <th class="py-2 px-3">Veículo</th>
+                                        <th class="py-2 px-3">Conta</th>
+                                        <th class="py-2 px-3">Ação</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="lista-usuarios-admin" class="divide-y divide-slate-100">
+                                    <!-- Dynamic user rows -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="border-t border-slate-100 pt-4">
+                        <h3 class="text-base font-bold text-dark-900 mb-4"><i class="fa-solid fa-star mr-2 text-amber-500"></i>Avaliações recebidas</h3>
+                        <div id="admin-ratings-list" class="space-y-3">
+                            <p class="text-xs text-slate-500">Nenhuma avaliação recebida.</p>
+                        </div>
+                    </div>
+                    <div class="border-t border-slate-100 pt-4">
+                        <h3 class="text-base font-bold text-dark-900 mb-4"><i class="fa-solid fa-clock-rotate-left mr-2 text-slate-500"></i>Atividades administrativas</h3>
+                        <div id="admin-activity-list" class="space-y-3">
+                            <p class="text-xs text-slate-500">Nenhuma atividade registrada.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <div id="admin-order-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 p-4" role="dialog" aria-modal="true" aria-labelledby="admin-order-title">
+        <div class="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+            <div class="mb-4 flex items-center justify-between gap-3">
+                <h2 id="admin-order-title" class="text-lg font-bold text-dark-900">Detalhes do pedido</h2>
+                <button type="button" onclick="fecharDetalhesPedidoAdmin()" class="rounded-lg px-3 py-1 text-slate-500 hover:bg-slate-100" aria-label="Fechar detalhes">&times;</button>
+            </div>
+            <div id="admin-order-details" class="space-y-2 text-sm text-slate-700"></div>
+        </div>
+    </div>
+
+    <!-- FOOTER -->
+    <footer class="bg-white border-t border-slate-200 py-4 mt-auto">
+        <div class="max-w-7xl mx-auto px-4 text-center text-xs text-slate-500">
+            &copy; 2026 Duck Delivery Express. Todos os direitos reservados.
+        </div>
+    </footer>
+
+    <!-- AUTH MODAL -->
+    <div id="modal-auth" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4 overflow-y-auto">
+        <div class="bg-white rounded-2xl shadow-xl max-w-lg w-full p-6 relative my-auto">
+            <button onclick="closeAuthModal()" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600">
+                <i class="fa-solid fa-xmark text-xl"></i>
+            </button>
+            <h3 id="auth-title" class="text-xl font-bold text-dark-900 mb-2">Acessar conta</h3>
+            <div class="flex gap-2 mb-4">
+                <button id="auth-mode-login" type="button" onclick="definirModoAuth('login')" class="px-3 py-1.5 rounded-lg text-sm font-semibold">Entrar</button>
+                <button id="auth-mode-signup" type="button" onclick="definirModoAuth('signup')" class="px-3 py-1.5 rounded-lg text-sm font-semibold">Criar conta</button>
+            </div>
+            <div id="auth-flow-message" role="status" aria-live="polite" class="hidden mb-4 rounded-xl px-4 py-3 text-sm bg-amber-50 text-amber-800 border border-amber-200"></div>
+            <form id="auth-form" onsubmit="event.preventDefault(); enviarFormularioAuth();" class="space-y-4">
+                <div id="auth-name-field">
+                    <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Seu Nome</label>
+                    <input type="text" id="auth-nome" maxlength="120" placeholder="Ex: Maria Souza" class="w-full px-3 py-2 text-sm border rounded-xl">
+                </div>
+                <div id="auth-phone-field">
+                    <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Telefone</label>
+                    <input type="tel" id="auth-telefone" maxlength="30" placeholder="(98) 99999-9999" class="w-full px-3 py-2 text-sm border rounded-xl">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">E-mail</label>
+                    <input type="email" id="auth-email" required placeholder="seu@email.com" class="w-full px-3 py-2 text-sm border rounded-xl">
+                </div>
+                <div id="auth-password-field">
+                    <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Senha</label>
+                    <div class="relative">
+                        <input type="password" id="auth-password" minlength="8" required autocomplete="current-password" class="w-full px-3 py-2 pr-10 text-sm border rounded-xl">
+                        <button id="auth-password-toggle" type="button" aria-label="Mostrar senha" aria-controls="auth-password" aria-pressed="false" class="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-600">
+                            <i class="fa-solid fa-eye" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                </div>
+                <div id="auth-role-field">
+                    <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Tipo de cadastro</label>
+                    <select id="auth-perfil" onchange="atualizarCamposCadastroAuth()" class="w-full px-3 py-2 text-sm border rounded-xl">
+                        <option value="client">Cliente</option>
+                        <option value="courier">Entregador</option>
+                    </select>
+                </div>
+                <div id="auth-courier-fields" class="hidden space-y-3 border-t pt-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Tipo de veículo</label>
+                        <select id="auth-vehicle-type" onchange="atualizarCamposCadastroAuth()" class="w-full px-3 py-2 text-sm border rounded-xl">
+                            <option value="motorcycle">Motocicleta</option>
+                            <option value="bicycle">Bicicleta</option>
+                        </select>
+                    </div>
+                    <div id="auth-motorcycle-fields" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Placa</label>
+                            <input id="auth-plate" maxlength="10" placeholder="ABC1D23" class="w-full px-3 py-2 text-sm border rounded-xl uppercase">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Modelo / ano / cor</label>
+                            <input id="auth-vehicle-info" maxlength="120" placeholder="Ex.: Honda CG 160, 2022, preta" class="w-full px-3 py-2 text-sm border rounded-xl">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label for="auth-pix-type" class="block text-xs font-semibold text-slate-600 uppercase mb-1">Tipo de Chave Pix</label>
+                            <select id="auth-pix-type" class="w-full px-3 py-2 text-sm border rounded-xl">
+                                <option value="cpf">CPF</option>
+                                <option value="email">E-mail</option>
+                                <option value="phone">Telefone</option>
+                                <option value="random">Chave Aleatória</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="auth-pix-key" class="block text-xs font-semibold text-slate-600 uppercase mb-1">Chave Pix</label>
+                            <input id="auth-pix-key" maxlength="255" autocomplete="off" class="w-full px-3 py-2 text-sm border rounded-xl">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Documentos para análise (PDF, JPG ou PNG)</label>
+                        <input id="auth-documents" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" multiple class="w-full px-3 py-2 text-sm border rounded-xl">
+                        <p class="text-[11px] text-slate-500 mt-1">Envie os documentos solicitados para análise. Máximo 5 arquivos de até 10 MB cada.</p>
+                    </div>
+                </div>
+                <div id="auth-terms-field" class="hidden">
+                    <div class="flex items-start gap-2 text-sm text-slate-600">
+                        <input id="auth-terms-accepted" type="checkbox" class="mt-1 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500" aria-describedby="auth-terms-help auth-terms-error" onchange="atualizarEstadoAceiteTermos()">
+                        <label for="auth-terms-accepted">
+                            Li e aceito os
+                            <a href="#termos-de-uso" onclick="openLegalDocument('terms', this); return false;" class="font-semibold text-brand-600 underline hover:text-brand-700">Termos de Uso</a>
+                            e a
+                            <a href="#politica-de-privacidade" onclick="openLegalDocument('privacy', this); return false;" class="font-semibold text-brand-600 underline hover:text-brand-700">Política de Privacidade</a>.
+                        </label>
+                    </div>
+                    <p id="auth-terms-help" class="ml-6 mt-1 text-xs text-slate-500">Marque a caixa para habilitar o cadastro.</p>
+                    <p id="auth-terms-error" role="alert" class="hidden ml-6 mt-1 text-xs text-rose-700"></p>
+                </div>
+                <button id="auth-submit" type="submit" class="w-full bg-brand-500 text-white font-bold py-2.5 rounded-xl text-sm disabled:cursor-not-allowed disabled:opacity-50">Entrar no Duck Delivery</button>
+                <button id="auth-forgot-password" type="button" onclick="abrirRecuperacaoSenha()" class="w-full text-sm font-semibold text-brand-600 hover:text-brand-700">Esqueci minha senha</button>
+            </form>
+            <section id="auth-recovery-panel" class="hidden">
+                <div id="auth-recovery-message" role="status" aria-live="polite" class="hidden mb-4 rounded-xl px-4 py-3 text-sm"></div>
+                <form id="auth-recovery-email-form" onsubmit="enviarCodigoRecuperacao(event)" class="space-y-4">
+                    <p class="text-sm text-slate-600">Informe o e-mail cadastrado na sua conta de cliente ou entregador.</p>
+                    <div>
+                        <label for="auth-recovery-email" class="block text-xs font-semibold text-slate-600 uppercase mb-1">E-mail</label>
+                        <input type="email" id="auth-recovery-email" required autocomplete="email" placeholder="seu@email.com" class="w-full px-3 py-2 text-sm border rounded-xl">
+                    </div>
+                    <button type="submit" class="w-full bg-brand-500 text-white font-bold py-2.5 rounded-xl text-sm">Enviar código</button>
+                    <button type="button" onclick="voltarAoLogin(event)" class="w-full text-sm font-semibold text-slate-500 hover:text-slate-700">Voltar ao login</button>
+                </form>
+                <form id="auth-recovery-code-step" onsubmit="verificarCodigoRecuperacao(event)" class="hidden space-y-4">
+                    <p class="text-sm text-slate-600">Digite o código de 6 dígitos enviado para o seu e-mail.</p>
+                    <div>
+                        <label for="auth-recovery-code" class="block text-xs font-semibold text-slate-600 uppercase mb-1">Código de verificação</label>
+                        <input type="text" id="auth-recovery-code" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" placeholder="000000" class="w-full px-3 py-2 text-sm border rounded-xl">
+                    </div>
+                    <button type="submit" class="w-full bg-brand-500 text-white font-bold py-2.5 rounded-xl text-sm">Validar código</button>
+                    <button type="button" onclick="enviarCodigoRecuperacao(event)" class="w-full text-sm font-semibold text-brand-600 hover:text-brand-700">Enviar novo código</button>
+                    <button type="button" onclick="voltarAoLogin(event)" class="w-full text-sm font-semibold text-slate-500 hover:text-slate-700">Voltar ao login</button>
+                </form>
+                <form id="auth-recovery-password-step" onsubmit="salvarNovaSenha(event)" class="hidden space-y-4">
+                    <div>
+                        <label for="auth-recovery-new-password" class="block text-xs font-semibold text-slate-600 uppercase mb-1">Nova senha</label>
+                        <input type="password" id="auth-recovery-new-password" required minlength="8" autocomplete="new-password" class="w-full px-3 py-2 text-sm border rounded-xl">
+                    </div>
+                    <div>
+                        <label for="auth-recovery-confirm-password" class="block text-xs font-semibold text-slate-600 uppercase mb-1">Confirme a nova senha</label>
+                        <input type="password" id="auth-recovery-confirm-password" required minlength="8" autocomplete="new-password" class="w-full px-3 py-2 text-sm border rounded-xl">
+                    </div>
+                    <button type="submit" class="w-full bg-brand-500 text-white font-bold py-2.5 rounded-xl text-sm">Salvar nova senha</button>
+                    <button type="button" onclick="voltarAoLogin(event)" class="w-full text-sm font-semibold text-slate-500 hover:text-slate-700">Cancelar e voltar ao login</button>
+                </form>
+            </section>
+        </div>
+    </div>
+
+    <div id="legal-document-modal" class="fixed inset-0 z-[70] hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="legal-document-title" onclick="if (event.target === this) closeLegalDocument()">
+        <div class="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-2xl bg-white p-6 shadow-xl">
+            <div class="mb-4 flex items-start justify-between gap-4">
+                <h2 id="legal-document-title" class="text-xl font-bold text-dark-900">Termos de Uso</h2>
+                <button id="legal-document-close" type="button" onclick="closeLegalDocument()" aria-label="Fechar documento" class="text-slate-400 hover:text-slate-600">
+                    <i class="fa-solid fa-xmark text-xl" aria-hidden="true"></i>
+                </button>
+            </div>
+            <p class="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                Rascunho para revisão: este texto foi preparado com base nas funcionalidades visíveis no aplicativo. O responsável pelo Duke Delivery deve confirmar os dados e revisar o conteúdo antes de utilizá-lo como documento definitivo.
+            </p>
+            <div class="overflow-y-auto pr-2 text-sm leading-6 text-slate-600">
+                <article id="legal-terms-content" class="hidden space-y-4">
+                    <p><strong>Última atualização:</strong> 29 de outubro de 2026.</p>
+                    <h3 class="font-bold text-slate-800">1. Sobre o serviço</h3>
+                    <p>O Duke Delivery oferece recursos digitais para solicitar e acompanhar entregas e para que entregadores recebam e gerenciem solicitações. A disponibilidade de uma solicitação depende de fatores operacionais, da localização, do veículo e da aprovação do cadastro do entregador.</p>
+                    <h3 class="font-bold text-slate-800">2. Cadastro e conta</h3>
+                    <p>Para utilizar as áreas autenticadas, informe dados verdadeiros, mantenha-os atualizados e proteja suas credenciais. O titular é responsável pelas atividades realizadas em sua conta e deve comunicar ao responsável pelo serviço qualquer uso não autorizado.</p>
+                    <p>O cadastro como entregador pode exigir dados de contato, informações do veículo e documentos para análise. O envio do cadastro não garante aprovação ou disponibilidade de solicitações.</p>
+                    <h3 class="font-bold text-slate-800">3. Solicitações e entregas</h3>
+                    <p>O cliente deve informar corretamente os endereços de coleta e destino, a descrição do item e as instruções pertinentes. O entregador deve analisar as condições da solicitação antes de aceitá-la e manter atualizadas as etapas da entrega.</p>
+                    <p>Valores e condições exibidos podem depender das configurações operacionais do serviço. Antes de concluir uma solicitação, confira as informações apresentadas na tela. Este aplicativo não substitui eventual acordo específico entre as partes sobre itens, prazos, pagamentos ou responsabilidades da entrega.</p>
+                    <h3 class="font-bold text-slate-800">4. Uso permitido</h3>
+                    <p>Não use o serviço para fins ilícitos, inserir informações falsas, prejudicar outros usuários, contornar controles de acesso ou enviar conteúdo/documentos de terceiros sem autorização. Entregadores são responsáveis por manter documentação, habilitação e veículo adequados às atividades que realizarem.</p>
+                    <h3 class="font-bold text-slate-800">5. Disponibilidade e medidas de segurança</h3>
+                    <p>O serviço pode sofrer interrupções para manutenção, falhas de conexão ou indisponibilidade de fornecedores. Em caso de suspeita de fraude, risco à segurança, violação destes termos ou obrigação legal, o responsável pelo serviço poderá restringir o acesso, observados os direitos aplicáveis.</p>
+                    <h3 class="font-bold text-slate-800">6. Alterações e contato</h3>
+                    <p>Os termos podem ser atualizados para refletir mudanças no serviço ou na legislação. O responsável deve informar a versão vigente e disponibilizar um canal de contato para dúvidas e solicitações. A identificação e os contatos oficiais do responsável precisam ser preenchidos antes da publicação definitiva.</p>
+                </article>
+                <article id="legal-privacy-content" class="hidden space-y-4">
+                    <p><strong>Última atualização:</strong> 29 de outubro de 2026.</p>
+                    <h3 class="font-bold text-slate-800">1. Dados tratados</h3>
+                    <p>Conforme o uso do aplicativo, podem ser tratados: nome, e-mail, telefone, tipo de conta, dados de autenticação gerenciados pelo Supabase, tipo e informações do veículo, placa e documentos enviados pelo entregador; endereços, coordenadas associadas à solicitação, descrição e instruções da entrega; respostas a solicitações, avaliações e registros de ganhos/pagamentos.</p>
+                    <h3 class="font-bold text-slate-800">2. Finalidades</h3>
+                    <p>Os dados são utilizados para criar e proteger contas, analisar cadastros de entregadores, operar solicitações e entregas, apresentar endereços e rotas, permitir suporte, exibir avaliações e manter registros operacionais e financeiros relacionados ao serviço.</p>
+                    <h3 class="font-bold text-slate-800">3. Compartilhamento e fornecedores</h3>
+                    <p>Dados necessários da solicitação, como endereços e instruções, podem ser apresentados ao entregador que atende o pedido e às pessoas autorizadas a administrar o serviço. O aplicativo utiliza Supabase para autenticação, banco de dados e armazenamento de documentos. O mapa e a busca de endereços usam serviços do OpenStreetMap/Nominatim; ao utilizá-los, informações técnicas da conexão e consultas de endereço podem ser transmitidas a esses fornecedores. Bibliotecas e recursos visuais também podem ser carregados de provedores externos.</p>
+                    <p>Os fornecedores externos têm suas próprias práticas e políticas. O responsável pelo Duke Delivery deve identificar os fornecedores efetivamente contratados e verificar as condições de tratamento e transferência aplicáveis.</p>
+                    <h3 class="font-bold text-slate-800">4. Armazenamento e segurança</h3>
+                    <p>Os dados são armazenados nos serviços configurados para o aplicativo. O código visível não define um prazo completo de retenção; o responsável deve estabelecer e informar prazos para cada categoria, considerando a finalidade e obrigações legais. São recomendadas medidas técnicas e administrativas para proteger os dados, sem que qualquer transmissão ou armazenamento na internet possa ser garantido como absolutamente infalível.</p>
+                    <h3 class="font-bold text-slate-800">5. Direitos e solicitações</h3>
+                    <p>Nos termos da legislação aplicável, inclusive a LGPD, o titular pode solicitar informações sobre o tratamento e exercer os direitos previstos em lei, observadas as hipóteses legais de conservação. O responsável deve disponibilizar um canal de contato para essas solicitações e informar sua identificação como controlador dos dados.</p>
+                    <h3 class="font-bold text-slate-800">6. Contato e revisão</h3>
+                    <p>Antes da publicação definitiva, preencha a identificação do controlador, o canal de privacidade, os prazos de retenção e as informações específicas sobre os fornecedores e práticas reais do serviço. Este texto é um rascunho e não substitui revisão jurídica ou validação operacional.</p>
+                </article>
+            </div>
+        </div>
+    </div>
+
+    <!-- JAVASCRIPT LOGIC -->
+    <script>
+        // --- GLOBAL APP STATE & PERSISTENCE ---
+        let usuarioAtual = null;
+        let veiculoSelecionado = "moto";
+        let entregadorOnline = false;
+        let mapa = null;
+        let marcadorOrigem = null;
+        let marcadorDestino = null;
+        let marcadorEntregador = null;
+        let polylineRota = null;
+        let timerTracking = null;
+
+        // Default coordinates for São Luís, Maranhão
+        let coordsOrigem = [-2.5297, -44.3068];
+        let coordsDestino = [-2.5022, -44.2986];
+
+        // Tariff config
+        let configuracoes = {
+            taxaMinima: 8.0,
+            kmMoto: 2.50,
+            kmBike: 1.80,
+            taxaPlataformaPct: 15
+        };
+
+        // Database
+        let pedidos = [];
+        let usuarios = [];
+
+        // --- INITIALIZATION ---
+        window.addEventListener('DOMContentLoaded', () => {
+            initMap();
+            carregarTarifasNoForm();
+            atualizarEstimativa();
+            carregarPedidosCliente();
+            carregarPedidosDisponiveisEntregador();
+            carregarDashboardAdmin();
+            atualizarDisponibilidadeEntregador();
+        });
+
+        // --- MAP INITIALIZATION WITH OPENSTREETMAP ---
+        function initMap() {
+            if (mapa) return;
+
+            mapa = L.map('map').setView(coordsOrigem, 13);
+
+            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+                maxZoom: 19
+            }).addTo(mapa);
+
+            // Add Initial Markers
+            marcadorOrigem = L.marker(coordsOrigem).addTo(mapa).bindPopup("Origem: Coleta");
+            marcadorDestino = L.marker(coordsDestino).addTo(mapa).bindPopup("Destino: Entrega");
+
+            desenharLinhaRota();
+        }
+
+        function desenharLinhaRota() {
+            if (polylineRota) mapa.removeLayer(polylineRota);
+            polylineRota = L.polyline([coordsOrigem, coordsDestino], { color: '#0284c7', weight: 4, dashArray: '6, 8' }).addTo(mapa);
+            mapa.fitBounds(polylineRota.getBounds(), { padding: [30, 30] });
+        }
+
+        // --- GEOCODING API (NOMINATIM SEARCH) ---
+        async function buscarEAtualizarRota() {
+            const origStr = document.getElementById('origem').value;
+            const destStr = document.getElementById('destino').value;
+
+            if (origStr.length > 5) {
+                const resOrig = await geocodeAddress(origStr);
+                if (resOrig) {
+                    coordsOrigem = [resOrig.lat, resOrig.lon];
+                    marcadorOrigem.setLatLng(coordsOrigem).bindPopup("Origem: " + origStr);
+                }
+            }
+
+            if (destStr.length > 5) {
+                const resDest = await geocodeAddress(destStr);
+                if (resDest) {
+                    coordsDestino = [resDest.lat, resDest.lon];
+                    marcadorDestino.setLatLng(coordsDestino).bindPopup("Destino: " + destStr);
+                }
+            }
+
+            desenharLinhaRota();
+            atualizarEstimativa();
+        }
+
+        async function geocodeAddress(query) {
+            try {
+                const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}`);
+                const data = await response.json();
+                if (data && data.length > 0) {
+                    return { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon) };
+                }
+            } catch (e) {
+                console.error("Erro na geocodificação:", e);
+            }
+            return null;
+        }
+
+        // --- TAB SWITCHING ---
+        function switchTab(tab) {
+            ['cliente', 'entregador', 'admin'].forEach(v => {
+                document.getElementById(`view-${v}`).classList.add('hidden');
+                document.getElementById(`nav-${v}`).className = "px-4 py-1.5 rounded-lg text-sm font-medium transition-all text-slate-300 hover:text-white";
+            });
+
+            document.getElementById(`view-${tab}`).classList.remove('hidden');
+            document.getElementById(`nav-${tab}`).className = "px-4 py-1.5 rounded-lg text-sm font-medium transition-all text-white bg-brand-500 shadow";
+
+            if (tab === 'cliente') {
+                setTimeout(() => { mapa.invalidateSize(); }, 200);
+            }
+            if (tab === 'entregador') {
+                carregarPedidosDisponiveisEntregador();
+                carregarEntregaAtivaEntregador();
+            }
+        }
+
+        function alternarPainelEntregador(painel) {
+            const sheet = document.getElementById('courier-delivery-panel');
+            const open = painel === 'entregas' && sheet.classList.contains('hidden');
+            sheet.classList.toggle('hidden', !open);
+            document.getElementById('courier-work-area').classList.toggle('courier-panel-open', open);
+            if (open) window.dispatchEvent(new CustomEvent('courier:show-offer'));
+        }
+
+        // --- PRICING CALCULATOR ---
+        function selecionarVeiculo(tipo) {
+            veiculoSelecionado = tipo;
+            const cardMoto = document.getElementById('card-moto');
+            const cardBike = document.getElementById('card-bike');
+
+            if (tipo === 'moto') {
+                cardMoto.className = "cursor-pointer border-2 border-brand-500 bg-brand-50/50 p-3 rounded-xl flex items-center space-x-3 transition";
+                cardBike.className = "cursor-pointer border border-slate-200 p-3 rounded-xl flex items-center space-x-3 transition hover:border-slate-300";
+            } else {
+                cardBike.className = "cursor-pointer border-2 border-brand-500 bg-brand-50/50 p-3 rounded-xl flex items-center space-x-3 transition";
+                cardMoto.className = "cursor-pointer border border-slate-200 p-3 rounded-xl flex items-center space-x-3 transition hover:border-slate-300";
+            }
+            atualizarEstimativa();
+        }
+
+        function atualizarEstimativa() {
+            const distKm = parseFloat(document.getElementById('distancia-simulated').value) || 5;
+            const tarifaKm = veiculoSelecionado === 'moto' ? configuracoes.kmMoto : configuracoes.kmBike;
+            let preco = configuracoes.taxaMinima + (distKm * tarifaKm);
+
+            const tempoEst = Math.round(distKm * (veiculoSelecionado === 'moto' ? 3 : 5) + 5);
+
+            document.getElementById('estimativa-preco').innerText = `R$ ${preco.toFixed(2).replace('.', ',')}`;
+            document.getElementById('estimativa-tempo').innerText = `Tempo est.: ~${tempoEst} min`;
+        }
+
+        // --- CREATE ORDER ---
+        function criarPedido() {
+            const origem = document.getElementById('origem').value;
+            const destino = document.getElementById('destino').value;
+            const descricao = document.getElementById('descricao').value;
+            const observacoes = document.getElementById('observacoes').value;
+            const distKm = parseFloat(document.getElementById('distancia-simulated').value) || 5;
+
+            const tarifaKm = veiculoSelecionado === 'moto' ? configuracoes.kmMoto : configuracoes.kmBike;
+            const preco = configuracoes.taxaMinima + (distKm * tarifaKm);
+
+            const novoPedido = {
+                id: "DUCK-" + Math.floor(1000 + Math.random() * 9000),
+                cliente: usuarioAtual.nome,
+                origem,
+                destino,
+                descricao,
+                observacoes,
+                veiculo: veiculoSelecionado,
+                distanciaKm: distKm,
+                valorTotal: preco,
+                status: "aguardando_entregador",
+                entregadorId: null,
+                coordsOrigem,
+                coordsDestino,
+                data: new Date().toLocaleDateString('pt-BR')
+            };
+
+            pedidos.unshift(novoPedido);
+            salvarDados();
+
+            alert(`Pedido ${novoPedido.id} solicitado com sucesso!`);
+            document.getElementById('form-pedido').reset();
+            atualizarEstimativa();
+            carregarPedidosCliente();
+            carregarPedidosDisponiveisEntregador();
+        }
+
+        // --- CLIENT ORDER LIST ---
+        function carregarPedidosCliente() {
+            const tbody = document.getElementById('lista-pedidos-cliente');
+            tbody.innerHTML = '';
+
+            pedidos.forEach(p => {
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-slate-50 transition";
+                tr.innerHTML = `
+                    <td class="py-3 px-4 font-bold text-brand-600">${p.id}</td>
+                    <td class="py-3 px-4">
+                        <p class="font-medium text-slate-800">${p.origem}</p>
+                        <p class="text-xs text-slate-400">↳ ${p.destino}</p>
+                    </td>
+                    <td class="py-3 px-4 capitalize">${p.veiculo}</td>
+                    <td class="py-3 px-4 font-bold text-slate-900">R$ ${p.valorTotal.toFixed(2).replace('.', ',')}</td>
+                    <td class="py-3 px-4">${renderBadgeStatus(p.status)}</td>
+                    <td class="py-3 px-4 text-right">
+                        ${p.status === 'aguardando_entregador' ? `<button onclick="cancelarPedido('${p.id}')" class="text-xs text-rose-500 hover:underline">Cancelar</button>` : '-'}
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function cancelarPedido(id) {
+            if (confirm("Deseja cancelar este pedido?")) {
+                pedidos = pedidos.filter(p => p.id !== id);
+                salvarDados();
+                carregarPedidosCliente();
+            }
+        }
+
+        // --- COURIER WORKFLOW & REALTIME GPS ---
+        function carregarPedidosDisponiveisEntregador() {
+            const container = document.getElementById('container-pedidos-disponiveis');
+            container.innerHTML = '';
+
+            const disponiveis = pedidos.filter(p => p.status === 'aguardando_entregador');
+            const possuiEntregaAtiva = pedidos.some(p =>
+                p.entregadorId === usuarioAtual.id &&
+                ['entregador_a_caminho', 'objeto_coletado', 'em_entrega'].includes(p.status)
+            );
+            document.getElementById('badge-count-disponiveis').innerText = disponiveis.length;
+
+            if (disponiveis.length === 0) {
+                container.innerHTML = '<p class="text-xs text-slate-400 italic">Nenhum pedido aguardando no momento.</p>';
+                return;
+            }
+
+            disponiveis.forEach(p => {
+                const card = document.createElement('div');
+                card.className = "border border-slate-200 rounded-xl p-4 bg-white shadow-sm space-y-2";
+                card.innerHTML = `
+                    <div class="flex justify-between items-center">
+                        <span class="font-bold text-sm text-brand-600">${p.id}</span>
+                        <span class="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Ganha R$ ${(p.valorTotal * 0.85).toFixed(2)}</span>
+                    </div>
+                    <p class="text-xs text-slate-600"><strong>Coleta:</strong> ${p.origem}</p>
+                    <p class="text-xs text-slate-600"><strong>Entrega:</strong> ${p.destino}</p>
+                    <button onclick="aceitarPedido('${p.id}')" ${!entregadorOnline || possuiEntregaAtiva ? 'disabled' : ''} class="w-full bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold py-2 rounded-lg transition disabled:cursor-not-allowed disabled:opacity-50">${!entregadorOnline ? 'Fique disponível para aceitar' : possuiEntregaAtiva ? 'Finalize a entrega atual primeiro' : 'Aceitar Entrega'}</button>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function aceitarPedido(id) {
+            const p = pedidos.find(item => item.id === id);
+            if (!entregadorOnline) {
+                alert('Ative o status disponível para aceitar uma entrega.');
+                return;
+            }
+            if (pedidos.some(item =>
+                item.entregadorId === usuarioAtual.id &&
+                ['entregador_a_caminho', 'objeto_coletado', 'em_entrega'].includes(item.status)
+            )) {
+                alert('Finalize sua entrega atual antes de aceitar outra.');
+                return;
+            }
+            if (!p || p.status !== 'aguardando_entregador') {
+                alert('Este pedido não está mais disponível.');
+                carregarPedidosDisponiveisEntregador();
+                return;
+            }
+
+            p.status = "entregador_a_caminho";
+            p.entregadorId = usuarioAtual.id;
+            salvarDados();
+            carregarPedidosDisponiveisEntregador();
+            renderEntregaAtiva(p);
+            iniciarRastreamentoGpsTempoReal(p);
+            carregarPedidosCliente();
+            carregarDashboardAdmin();
+        }
+
+        function carregarEntregaAtivaEntregador() {
+            const pedidoAtivo = pedidos.find(p =>
+                p.entregadorId === usuarioAtual.id &&
+                ['entregador_a_caminho', 'objeto_coletado', 'em_entrega'].includes(p.status)
+            );
+
+            if (pedidoAtivo) {
+                renderEntregaAtiva(pedidoAtivo);
+                iniciarRastreamentoGpsTempoReal(pedidoAtivo);
+                return;
+            }
+
+            const container = document.getElementById('container-entrega-ativa');
+            container.className = "bg-slate-50 border border-slate-200 rounded-xl p-5 text-center text-slate-500";
+            container.innerHTML = `
+                <i class="fa-solid fa-circle-notch text-3xl mb-2 text-slate-300"></i>
+                <p class="text-sm">Você não possui nenhuma entrega em andamento no momento.</p>
+                <p class="text-xs text-slate-400 mt-1">Aceite um pedido na lista ao lado para iniciar!</p>
+            `;
+        }
+
+        function toggleOnlineEntregador(online) {
+            entregadorOnline = online;
+            atualizarDisponibilidadeEntregador();
+            carregarPedidosDisponiveisEntregador();
+        }
+
+        function atualizarDisponibilidadeEntregador() {
+            const status = document.getElementById('status-online-text');
+            const alternador = document.getElementById('toggle-online');
+            status.innerText = entregadorOnline ? 'DISPONÍVEL' : 'INDISPONÍVEL';
+            status.className = `text-xs font-bold mr-3 ${entregadorOnline ? 'text-emerald-400' : 'text-slate-400'}`;
+            alternador.checked = entregadorOnline;
+        }
+
+        function iniciarRastreamentoGpsTempoReal(pedido) {
+            if (timerTracking) clearInterval(timerTracking);
+
+            let passo = 0;
+            const totalPassos = 10;
+            const start = pedido.coordsOrigem || coordsOrigem;
+            const end = pedido.coordsDestino || coordsDestino;
+
+            const iconIcone = L.divIcon({
+                className: 'duck-moto-marker',
+                html: '<svg width="44" height="44" viewBox="0 0 64 64" aria-label="Pato pilotando uma moto"><use href="#duck-moto-icon"></use></svg>',
+                iconSize: [48, 48],
+                iconAnchor: [24, 24]
+            });
+
+            if (marcadorEntregador) mapa.removeLayer(marcadorEntregador);
+            marcadorEntregador = L.marker(start, { icon: iconIcone }).addTo(mapa).bindPopup("Duck Entregador em Rota");
+
+            timerTracking = setInterval(() => {
+                passo++;
+                const currentLat = start[0] + (end[0] - start[0]) * (passo / totalPassos);
+                const currentLng = start[1] + (end[1] - start[1]) * (passo / totalPassos);
+
+                marcadorEntregador.setLatLng([currentLat, currentLng]);
+
+                if (passo >= totalPassos) {
+                    clearInterval(timerTracking);
+                }
+            }, 3000);
+        }
+
+        function renderEntregaAtiva(p) {
+            const container = document.getElementById('container-entrega-ativa');
+            container.className = "bg-white border-2 border-emerald-500 rounded-xl p-5 space-y-4 shadow-sm";
+            container.innerHTML = `
+                <div class="flex justify-between items-center border-b pb-2">
+                    <span class="font-bold text-slate-800">${p.id}</span>
+                    ${renderBadgeStatus(p.status)}
+                </div>
+                <div class="text-xs space-y-1 text-slate-600">
+                    <p><strong>Origem:</strong> ${p.origem}</p>
+                    <p><strong>Destino:</strong> ${p.destino}</p>
+                    <p><strong>Objeto:</strong> ${p.descricao}</p>
+                </div>
+                <div class="pt-2">
+                    ${p.status === 'entregador_a_caminho' ? `<button onclick="avancarStatus('${p.id}', 'objeto_coletado')" class="w-full bg-brand-500 text-white text-xs font-bold py-2 rounded-lg">Confirmar Coleta do Pacote</button>` : ''}
+                    ${p.status === 'objeto_coletado' ? `<button onclick="avancarStatus('${p.id}', 'em_entrega')" class="w-full bg-amber-500 text-white text-xs font-bold py-2 rounded-lg">Iniciar Deslocamento p/ Entrega</button>` : ''}
+                    ${p.status === 'em_entrega' ? `<button onclick="avancarStatus('${p.id}', 'entregue')" class="w-full bg-emerald-600 text-white text-xs font-bold py-2 rounded-lg">Finalizar Entrega (Entregue)</button>` : ''}
+                </div>
+            `;
+        }
+
+        function avancarStatus(id, novoStatus) {
+            const p = pedidos.find(item => item.id === id);
+            const proximosStatus = {
+                entregador_a_caminho: 'objeto_coletado',
+                objeto_coletado: 'em_entrega',
+                em_entrega: 'entregue'
+            };
+
+            if (!p || p.entregadorId !== usuarioAtual.id || proximosStatus[p.status] !== novoStatus) {
+                alert('Não foi possível atualizar esta entrega. Verifique se ela ainda está atribuída a você.');
+                return;
+            }
+
+            p.status = novoStatus;
+            salvarDados();
+            if (novoStatus === 'entregue') {
+                if (timerTracking) clearInterval(timerTracking);
+                timerTracking = null;
+                if (marcadorEntregador) {
+                    mapa.removeLayer(marcadorEntregador);
+                    marcadorEntregador = null;
+                }
+                carregarEntregaAtivaEntregador();
+                alert('Entrega finalizada com sucesso!');
+            } else {
+                renderEntregaAtiva(p);
+            }
+            carregarPedidosDisponiveisEntregador();
+            carregarPedidosCliente();
+            carregarDashboardAdmin();
+        }
+
+        // --- ADMIN DASHBOARD ---
+        function carregarDashboardAdmin() {
+            document.getElementById('kpi-total-pedidos').innerText = pedidos.length;
+            document.getElementById('kpi-em-andamento').innerText = pedidos.filter(p => ['entregador_a_caminho', 'objeto_coletado', 'em_entrega'].includes(p.status)).length;
+            document.getElementById('kpi-concluidos').innerText = pedidos.filter(p => p.status === 'entregue').length;
+
+            const totalFat = pedidos.reduce((acc, p) => acc + p.valorTotal, 0);
+            document.getElementById('kpi-faturamento').innerText = `R$ ${totalFat.toFixed(2).replace('.', ',')}`;
+
+            document.getElementById('kpi-total-clientes').innerText = usuarios.filter(u => u.perfil === 'cliente').length;
+            document.getElementById('kpi-total-entregadores').innerText = usuarios.filter(u => u.perfil === 'entregador').length;
+
+            // Render admin orders
+            const tbodyOrd = document.getElementById('lista-pedidos-admin');
+            tbodyOrd.innerHTML = '';
+            pedidos.forEach(p => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td class="py-2 px-3 font-bold">${p.id}</td>
+                    <td class="py-2 px-3">${p.cliente}</td>
+                    <td class="py-2 px-3 capitalize">${p.veiculo}</td>
+                    <td class="py-2 px-3">R$ ${p.valorTotal.toFixed(2)}</td>
+                    <td class="py-2 px-3">${renderBadgeStatus(p.status)}</td>
+                `;
+                tbodyOrd.appendChild(tr);
+            });
+
+            // Render admin users
+            const tbodyUsr = document.getElementById('lista-usuarios-admin');
+            tbodyUsr.innerHTML = '';
+            usuarios.forEach(u => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td class="py-2 px-3 font-medium">${u.nome}</td>
+                    <td class="py-2 px-3">${u.email}</td>
+                    <td class="py-2 px-3 uppercase text-[10px] font-bold">${u.perfil}</td>
+                    <td class="py-2 px-3">${u.veiculo || '-'}</td>
+                `;
+                tbodyUsr.appendChild(tr);
+            });
+        }
+
+        function carregarTarifasNoForm() {
+            document.getElementById('cfg-taxa-minima').value = configuracoes.taxaMinima;
+            document.getElementById('cfg-km-moto').value = configuracoes.kmMoto;
+            document.getElementById('cfg-km-bike').value = configuracoes.kmBike;
+            document.getElementById('cfg-taxa-plataforma').value = configuracoes.taxaPlataformaPct;
+        }
+
+        function salvarTarifas() {
+            configuracoes.taxaMinima = parseFloat(document.getElementById('cfg-taxa-minima').value);
+            configuracoes.kmMoto = parseFloat(document.getElementById('cfg-km-moto').value);
+            configuracoes.kmBike = parseFloat(document.getElementById('cfg-km-bike').value);
+            configuracoes.taxaPlataformaPct = parseFloat(document.getElementById('cfg-taxa-plataforma').value);
+
+            alert('Tarifas salvas com sucesso!');
+            atualizarEstimativa();
+        }
+
+        // --- HELPERS & AUTH ---
+        function renderBadgeStatus(st) {
+            const map = {
+                'aguardando_entregador': '<span class="bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded">Aguardando</span>',
+                'entregador_a_caminho': '<span class="bg-blue-100 text-blue-800 text-[10px] font-bold px-2 py-0.5 rounded">A caminho</span>',
+                'objeto_coletado': '<span class="bg-purple-100 text-purple-800 text-[10px] font-bold px-2 py-0.5 rounded">Coletado</span>',
+                'em_entrega': '<span class="bg-indigo-100 text-indigo-800 text-[10px] font-bold px-2 py-0.5 rounded">Em Entrega</span>',
+                'entregue': '<span class="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded">Entregue</span>'
+            };
+            return map[st] || st;
+        }
+
+        function openAuthModal() { document.getElementById('modal-auth').classList.remove('hidden'); }
+        function closeAuthModal() { document.getElementById('modal-auth').classList.add('hidden'); }
+
+        function efetuarLogin() {
+            const nome = document.getElementById('auth-nome').value;
+            const email = document.getElementById('auth-email').value;
+            const perfil = document.getElementById('auth-perfil').value;
+            const usuarioExistente = usuarios.find(u => u.email.toLowerCase() === email.toLowerCase());
+
+            usuarioAtual = usuarioExistente
+                ? { ...usuarioExistente, nome, email, perfil }
+                : { id: Date.now(), nome, email, perfil };
+            document.getElementById('current-user-name').innerText = nome;
+            document.getElementById('current-user-role').innerText = perfil;
+            document.getElementById('auth-btn-label').innerText = "Sair";
+
+            if (usuarioExistente) {
+                usuarios[usuarios.indexOf(usuarioExistente)] = usuarioAtual;
+            } else {
+                usuarios.push(usuarioAtual);
+            }
+            salvarDados();
+            carregarDashboardAdmin();
+
+            closeAuthModal();
+            switchTab(perfil);
+        }
+
+        function salvarDados() {}
+    </script>
+    <script src="app.js"></script>
+    <script src="whatsapp-support.js"></script>
+</body>
+</html>
