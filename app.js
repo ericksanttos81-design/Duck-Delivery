@@ -1717,6 +1717,34 @@
             reviewList.appendChild(article);
         });
 
+        const clientReviewList = document.getElementById('admin-client-review-list');
+        const clients = allProfiles.filter(profile => profile.role === 'client' && !isAdminEmail(profile.email));
+        clientReviewList.innerHTML = '';
+        if (!clients.length) {
+            clientReviewList.innerHTML = '<p class="text-xs text-slate-500">Nenhum cliente cadastrado.</p>';
+        }
+        clients.forEach(profile => {
+            const blocked = profile.account_status === 'blocked';
+            const pending = profile.account_status === 'pending';
+            const statusLabel = blocked ? 'Bloqueado' : pending ? 'Pendente' : 'Aprovado';
+            const statusClass = blocked ? 'bg-rose-50 text-rose-700' : pending ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-700';
+            const article = document.createElement('article');
+            article.className = 'flex flex-col gap-3 rounded-xl border border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between';
+            article.innerHTML = `
+                <div>
+                    <strong class="text-sm text-slate-800">${escapeHtml(profile.full_name || 'Cliente')}</strong>
+                    <p class="text-xs text-slate-600">${escapeHtml(profile.email || '')}${profile.phone ? ` · ${escapeHtml(profile.phone)}` : ''}</p>
+                    <span class="mt-2 inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${statusClass}">${statusLabel}${blocked && profile.block_reason ? `: ${escapeHtml(profile.block_reason)}` : ''}</span>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    ${pending ? '<button data-approve-client class="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-700">Aprovar cliente</button>' : ''}
+                    <button data-toggle-client-block class="rounded-lg ${blocked ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'} px-3 py-2 text-xs font-bold text-white transition">${blocked ? 'Desbloquear e aprovar' : 'Bloquear cliente'}</button>
+                </div>`;
+            article.querySelector('[data-approve-client]')?.addEventListener('click', () => aprovarContaAdmin(profile.id).catch(error => fail(error, 'Não foi possível aprovar o cadastro')));
+            article.querySelector('[data-toggle-client-block]').addEventListener('click', () => alterarBloqueioConta(profile.id, !blocked).catch(error => fail(error, 'Não foi possível atualizar o status do cliente')));
+            clientReviewList.appendChild(article);
+        });
+
         await carregarPedidosAdmin(true);
         const usersBody = document.getElementById('lista-usuarios-admin');
         usersBody.innerHTML = allProfiles.map(profile => {
