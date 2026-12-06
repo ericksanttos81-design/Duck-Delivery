@@ -65,6 +65,11 @@
     let courierLocationRequestedAt = 0;
     let courierAvailableOffers = [];
     let courierOfferCountdown = null;
+    let courierOfferAudioContext = null;
+    let courierOfferAudioResumePending = false;
+    let pendingCourierOfferBellId = null;
+    let courierOfferAudioSupportWarned = false;
+    const courierRungOfferIds = new Set();
     const courierDeliveryFinalizations = new Set();
     let clientLocationChannel = null;
     let clientOrdersChannel = null;
@@ -316,6 +321,79 @@
         statusButton.classList.add(...statusColorClasses);
     }
 
+    function playCourierOfferBellTone() {
+        const context = courierOfferAudioContext;
+        if (!context || context.state !== 'running') return;
+
+        [880, 660].forEach((frequency, index) => {
+            const startAt = context.currentTime + index * 0.22;
+            const oscillator = context.createOscillator();
+            const volume = context.createGain();
+            oscillator.type = 'sine';
+            oscillator.frequency.setValueAtTime(frequency, startAt);
+            volume.gain.setValueAtTime(0.0001, startAt);
+            volume.gain.exponentialRampToValueAtTime(0.16, startAt + 0.025);
+            volume.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.22);
+            oscillator.connect(volume);
+            volume.connect(context.destination);
+            oscillator.start(startAt);
+            oscillator.stop(startAt + 0.24);
+        });
+    }
+
+    function playPendingCourierOfferBell() {
+        const orderId = pendingCourierOfferBellId;
+        pendingCourierOfferBellId = null;
+        if (orderId && courierOfferCountdown?.orderId === orderId && !courierOfferCountdown.finished) {
+            playCourierOfferBellTone();
+        }
+    }
+
+    function prepareCourierOfferAudio() {
+        const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextConstructor) {
+            if (!courierOfferAudioSupportWarned) {
+                console.warn('Este navegador não oferece suporte ao alerta sonoro de ofertas.');
+                courierOfferAudioSupportWarned = true;
+            }
+            return;
+        }
+
+        if (!courierOfferAudioContext || courierOfferAudioContext.state === 'closed') {
+            try {
+                courierOfferAudioContext = new AudioContextConstructor();
+            } catch (error) {
+                console.warn('Não foi possível preparar o áudio das ofertas.', error);
+                return;
+            }
+        }
+        if (courierOfferAudioContext.state === 'running') {
+            playPendingCourierOfferBell();
+            return;
+        }
+        if (courierOfferAudioResumePending) return;
+
+        courierOfferAudioResumePending = true;
+        courierOfferAudioContext.resume()
+            .then(() => {
+                if (courierOfferAudioContext.state === 'running') playPendingCourierOfferBell();
+            })
+            .catch(error => console.warn('Não foi possível ativar o áudio das ofertas.', error))
+            .finally(() => {
+                courierOfferAudioResumePending = false;
+            });
+    }
+
+    function ringCourierOffer(orderId) {
+        if (!orderId || courierRungOfferIds.has(orderId)) return;
+        courierRungOfferIds.add(orderId);
+        if (courierOfferAudioContext?.state === 'running') {
+            playCourierOfferBellTone();
+            return;
+        }
+        pendingCourierOfferBellId = orderId;
+    }
+
     function stopCourierOfferCountdown(orderId) {
         if (!courierOfferCountdown || (orderId && courierOfferCountdown.orderId !== orderId)) return;
         if (courierOfferCountdown.interval) clearInterval(courierOfferCountdown.interval);
@@ -350,6 +428,7 @@
         const countdown = courierOfferCountdown;
         updateCourierOfferCountdown(countdown);
         countdown.interval = setInterval(() => updateCourierOfferCountdown(countdown), 100);
+        ringCourierOffer(orderId);
     }
 
     function renderCourierOffer(order) {
@@ -2554,6 +2633,9 @@
     };
 
     window.addEventListener('DOMContentLoaded', () => {
+        window.addEventListener('pointerdown', prepareCourierOfferAudio, { passive: true });
+        window.addEventListener('touchstart', prepareCourierOfferAudio, { passive: true });
+        window.addEventListener('keydown', prepareCourierOfferAudio);
         window.addEventListener('keydown', event => {
             if (event.key === 'Escape' && !document.getElementById('legal-document-modal').classList.contains('hidden')) {
                 closeLegalDocument();
