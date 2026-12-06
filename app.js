@@ -134,7 +134,7 @@
 
     async function initialize() {
         if (!window.supabase?.createClient) {
-            showMessage('Não foi possível carregar o cliente Supabase. Confira sua conexão e atualize a página.', 'error');
+            showMessage('Não foi possível carregar a biblioteca do Supabase. Confira sua conexão e atualize a página.', 'error');
             return;
         }
 
@@ -204,7 +204,7 @@
 
         updateHeader();
         await loadSettings();
-        if (!roleIsAdmin()) carregarPedidosCliente().catch(error => fail(error, 'Erro ao carregar pedidos do cliente'));
+        if (!roleIsAdmin()) carregarPedidosCliente().catch(error => fail(error, 'Erro ao carregar pedidos do parceiro'));
         if (app.profile?.role === 'client' && app.profile.account_status === 'approved' && !roleIsAdmin()) subscribeClientOrderUpdates();
         if (app.profile?.role === 'courier' && !roleIsAdmin()) {
             await carregarPainelEntregador();
@@ -232,7 +232,7 @@
 
     function updateHeader() {
         const isAdmin = roleIsAdmin();
-        const role = isAdmin ? 'Administrador' : app.profile?.role === 'courier' ? 'Entregador' : 'Cliente';
+        const role = isAdmin ? 'Administrador' : app.profile?.role === 'courier' ? 'Entregador' : 'Parceiro';
         document.body.classList.toggle('visitor-map-mode', !app.user);
         document.getElementById('current-user-name').textContent = app.profile?.full_name || app.user?.email || 'Visitante';
         document.getElementById('current-user-role').textContent = role;
@@ -542,7 +542,7 @@
         if (!points.length) {
             status.textContent = geocodingErrors.length
                 ? `Não foi possível localizar os endereços no mapa. Coleta: ${order.pickup_address} · Destino: ${order.dropoff_address}`
-                : 'Não foi possível encontrar esses endereços no mapa. Confira os endereços informados pelo cliente.';
+                : 'Não foi possível encontrar esses endereços no mapa. Confira os endereços informados pelo parceiro.';
             return;
         }
         const routeStatus = pickupCoordinates && dropoffCoordinates
@@ -780,7 +780,7 @@
                         console.error('A função update_courier_location não está disponível no Supabase.', error);
                         return;
                     }
-                    setCourierTrackingStatus('GPS ativo, mas não foi possível sincronizar a posição com o cliente.', true);
+                    setCourierTrackingStatus('GPS ativo, mas não foi possível sincronizar a posição com o parceiro.', true);
                     fail(error, 'Não foi possível sincronizar a localização do entregador');
                 });
             }, error => {
@@ -1204,7 +1204,7 @@
             if (!app.user || !app.profile) return;
             const requestedRole = document.getElementById('auth-perfil').value;
             if (!roleIsAdmin() && app.profile?.role !== requestedRole) {
-                const actualRole = app.profile?.role === 'courier' ? 'Entregador' : 'Cliente';
+                const actualRole = app.profile?.role === 'courier' ? 'Entregador' : 'Parceiro';
                 await app.client.auth.signOut();
                 await applySession(null);
                 document.getElementById('auth-email').value = email;
@@ -1300,7 +1300,7 @@
             return;
         }
         if (tab === 'entregador' && app.profile?.role === 'client') {
-            showMessage('Esta conta está cadastrada como cliente.', 'error');
+            showMessage('Esta conta está cadastrada como parceiro.', 'error');
             return;
         }
         if (tab === 'admin' && !roleIsAdmin()) {
@@ -1370,7 +1370,7 @@
 
     async function criarPedido() {
         if (!app.user || app.profile?.role !== 'client' || roleIsAdmin()) {
-            showMessage('Entre em uma conta de cliente para solicitar uma entrega.', 'error');
+            showMessage('Entre em uma conta de parceiro para solicitar uma entrega.', 'error');
             openAuthModal('login');
             return;
         }
@@ -2001,7 +2001,7 @@
         const clients = allProfiles.filter(profile => profile.role === 'client' && !isAdminEmail(profile.email));
         clientReviewList.innerHTML = '';
         if (!clients.length) {
-            clientReviewList.innerHTML = '<p class="text-xs text-slate-500">Nenhum cliente cadastrado.</p>';
+            clientReviewList.innerHTML = '<p class="text-xs text-slate-500">Nenhum parceiro cadastrado.</p>';
         }
         clients.forEach(profile => {
             const blocked = profile.account_status === 'blocked';
@@ -2012,23 +2012,23 @@
             article.className = 'flex flex-col gap-3 rounded-xl border border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between';
             article.innerHTML = `
                 <div>
-                    <strong class="text-sm text-slate-800">${escapeHtml(profile.full_name || 'Cliente')}</strong>
+                    <strong class="text-sm text-slate-800">${escapeHtml(profile.full_name || 'Parceiro')}</strong>
                     <p class="text-xs text-slate-600">${escapeHtml(profile.email || '')}${profile.phone ? ` · ${escapeHtml(profile.phone)}` : ''}</p>
                     <span class="mt-2 inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${statusClass}">${statusLabel}${blocked && profile.block_reason ? `: ${escapeHtml(profile.block_reason)}` : ''}</span>
                 </div>
                 <div class="flex flex-wrap gap-2">
-                    ${pending ? '<button data-approve-client class="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-700">Aprovar cliente</button>' : ''}
-                    <button data-toggle-client-block class="rounded-lg ${blocked ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'} px-3 py-2 text-xs font-bold text-white transition">${blocked ? 'Desbloquear e aprovar' : 'Bloquear cliente'}</button>
+                    ${pending ? '<button data-approve-client class="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-700">Aprovar parceiro</button>' : ''}
+                    <button data-toggle-client-block class="rounded-lg ${blocked ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'} px-3 py-2 text-xs font-bold text-white transition">${blocked ? 'Desbloquear e aprovar' : 'Bloquear parceiro'}</button>
                     <button data-delete-client class="rounded-lg bg-rose-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-rose-800 disabled:cursor-not-allowed disabled:opacity-50">Excluir</button>
                 </div>`;
             article.querySelector('[data-approve-client]')?.addEventListener('click', () => aprovarContaAdmin(profile.id).catch(error => fail(error, 'Não foi possível aprovar o cadastro')));
-            article.querySelector('[data-toggle-client-block]').addEventListener('click', () => alterarBloqueioConta(profile.id, !blocked).catch(error => fail(error, 'Não foi possível atualizar o status do cliente')));
+            article.querySelector('[data-toggle-client-block]').addEventListener('click', () => alterarBloqueioConta(profile.id, !blocked).catch(error => fail(error, 'Não foi possível atualizar o status do parceiro')));
             article.querySelector('[data-delete-client]').addEventListener('click', event => {
                 const button = event.currentTarget;
                 button.disabled = true;
-                const confirmationMessage = `Excluir permanentemente o cadastro de ${profile.full_name || 'este cliente'}? O cadastro e os dados vinculados serão removidos do banco de dados Supabase. Esta ação não pode ser desfeita.`;
+                const confirmationMessage = `Excluir permanentemente o cadastro de ${profile.full_name || 'este parceiro'}? O cadastro e os dados vinculados serão removidos do banco de dados Supabase. Esta ação não pode ser desfeita.`;
                 excluirContaAdmin(profile.id, confirmationMessage)
-                    .catch(error => fail(error, 'Não foi possível excluir o cadastro do cliente'))
+                    .catch(error => fail(error, 'Não foi possível excluir o cadastro do parceiro'))
                     .finally(() => {
                         if (button.isConnected) button.disabled = false;
                     });
@@ -2042,7 +2042,7 @@
             const blocked = profile.account_status === 'blocked';
             const isSelf = profile.id === app.user.id;
             const isAdminAccount = isAdminEmail(profile.email);
-            const accountRole = isAdminAccount ? 'Administrador' : profile.role === 'courier' ? 'Entregador' : 'Cliente';
+            const accountRole = isAdminAccount ? 'Administrador' : profile.role === 'courier' ? 'Entregador' : 'Parceiro';
             const courier = couriers.find(item => item.user_id === profile.id);
             const pending = profile.account_status === 'pending'
                 || (profile.role === 'courier' && !blocked && courier?.approval_status !== 'approved');
@@ -2071,7 +2071,7 @@
         document.getElementById('admin-ratings-list').innerHTML = ratings.length ? ratings.map(rating => `
             <article class="border-b border-slate-100 pb-3 text-sm">
                 <div class="flex flex-wrap justify-between gap-2"><strong class="text-amber-600">${'★'.repeat(rating.stars)}${'☆'.repeat(5 - rating.stars)}</strong><span class="text-xs text-slate-400">${new Date(rating.created_at).toLocaleString('pt-BR')}</span></div>
-                <p class="text-xs text-slate-600 mt-1">Cliente: ${escapeHtml(namesById.get(rating.client_id) || 'Conta')} · Entregador: ${escapeHtml(namesById.get(rating.courier_id) || 'Conta')} · Pedido ${escapeHtml(rating.order_id.slice(0, 8).toUpperCase())}</p>
+                <p class="text-xs text-slate-600 mt-1">Parceiro: ${escapeHtml(namesById.get(rating.client_id) || 'Conta')} · Entregador: ${escapeHtml(namesById.get(rating.courier_id) || 'Conta')} · Pedido ${escapeHtml(rating.order_id.slice(0, 8).toUpperCase())}</p>
                 <p class="text-sm text-slate-700 mt-1">${escapeHtml(rating.comment || 'Sem comentário.')}</p>
             </article>
         `).join('') : '<p class="text-xs text-slate-500">Nenhuma avaliação recebida.</p>';
@@ -2153,7 +2153,7 @@
         orderBody.innerHTML = app.adminOrders.map(order => `
             <tr>
                 <td class="py-2 px-3 font-bold">${escapeHtml(order.id.slice(0, 8).toUpperCase())}</td>
-                <td class="py-2 px-3">${escapeHtml(app.adminProfileById.get(order.client_id)?.full_name || 'Cliente')}</td>
+                <td class="py-2 px-3">${escapeHtml(app.adminProfileById.get(order.client_id)?.full_name || 'Parceiro')}</td>
                 <td class="py-2 px-3">${escapeHtml(app.adminProfileById.get(order.courier_id)?.full_name || '—')}</td>
                 <td class="py-2 px-3">${order.vehicle_type === 'motorcycle' ? 'Motocicleta' : 'Bicicleta'}</td>
                 <td class="py-2 px-3">${money(order.total_amount)}</td>
@@ -2216,7 +2216,7 @@
         if (!order || !roleIsAdmin()) return;
         const fields = [
             ['Pedido', order.id],
-            ['Cliente', app.adminProfileById.get(order.client_id)?.full_name || order.client_id],
+            ['Parceiro', app.adminProfileById.get(order.client_id)?.full_name || order.client_id],
             ['Entregador', order.courier_id ? app.adminProfileById.get(order.courier_id)?.full_name || order.courier_id : 'Ainda não atribuído'],
             ['Status', STATUS_LABELS[order.status] || order.status],
             ['Coleta', order.pickup_address],
