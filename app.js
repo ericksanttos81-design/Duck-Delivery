@@ -65,6 +65,7 @@
     let courierLocationRequestedAt = 0;
     let courierAvailableOffers = [];
     let courierOfferCountdown = null;
+    const courierDeliveryFinalizations = new Set();
     let clientLocationChannel = null;
     let clientOrdersChannel = null;
     let clientTrackingOrderId = null;
@@ -369,6 +370,56 @@
         const lon = Number(longitude);
         if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
         return [lat, lon];
+    }
+
+    function calculateDistanceMeters(firstCoordinates, secondCoordinates) {
+        const toRadians = degrees => degrees * Math.PI / 180;
+        const [firstLatitude, firstLongitude] = firstCoordinates.map(toRadians);
+        const [secondLatitude, secondLongitude] = secondCoordinates.map(toRadians);
+        const latitudeDifference = secondLatitude - firstLatitude;
+        const longitudeDifference = secondLongitude - firstLongitude;
+        const haversine = Math.sin(latitudeDifference / 2) ** 2
+            + Math.cos(firstLatitude) * Math.cos(secondLatitude) * Math.sin(longitudeDifference / 2) ** 2;
+        const normalizedHaversine = Math.min(1, Math.max(0, haversine));
+        return 6371000 * 2 * Math.atan2(Math.sqrt(normalizedHaversine), Math.sqrt(1 - normalizedHaversine));
+    }
+
+    function captureDeliveryGps() {
+        return new Promise(resolve => {
+            const unavailable = { status: 'unavailable', latitude: null, longitude: null, confirmedAt: null };
+            if (!navigator.geolocation?.getCurrentPosition) {
+                resolve(unavailable);
+                return;
+            }
+            try {
+                navigator.geolocation.getCurrentPosition(position => {
+                    const coordinates = getValidCourierCoordinates(position?.coords?.latitude, position?.coords?.longitude);
+                    if (!coordinates) {
+                        resolve(unavailable);
+                        return;
+                    }
+                    resolve({
+                        status: 'confirmed',
+                        latitude: coordinates[0],
+                        longitude: coordinates[1],
+                        confirmedAt: new Date(Number.isFinite(position.timestamp) ? position.timestamp : Date.now()).toISOString()
+                    });
+                }, () => resolve(unavailable), {
+                    enableHighAccuracy: true,
+                    timeout: 10000,
+                    maximumAge: 0
+                });
+            } catch (error) {
+                console.warn('Não foi possível solicitar a localização GPS para concluir a entrega.', error);
+                resolve(unavailable);
+            }
+        });
+    }
+
+    function isDeliveryGpsRpcUnavailable(error) {
+        const message = String(error?.message || '');
+        return error?.code === 'PGRST202'
+            || (/complete_delivery_with_gps/i.test(message) && /(schema cache|could not find|does not exist)/i.test(message));
     }
 
     function withCourierGeocodingLocality(address) {
@@ -1649,18 +1700,72 @@
         });
         await atualizarMapaEntregaEntregador(data);
         startCourierLocationTracking(data);
-        container.querySelector('[data-next-status]').addEventListener('click', () => avancarStatus(data.id, nextStep[0]));
+        container.querySelector('[data-next-status]').addEventListener('click', () => {
+            avancarStatus(data.id, nextStep[0], data).catch(error => fail(error, 'Não foi possível atualizar a entrega'));
+        });
     }
 
-    async function avancarStatus(id, nextStatus) {
-        const { error } = await app.client.rpc('advance_delivery', { p_order_id: id, p_next_status: nextStatus });
-        if (error) {
-            fail(error, 'Não foi possível atualizar a entrega');
-            return;
+    async function avancarStatus(id, nextStatus, order) {
+        const isCompletingDelivery = nextStatus === 'delivered';
+        if (isCompletingDelivery && courierDeliveryFinalizations.has(id)) return;
+        if (isCompletingDelivery) courierDeliveryFinalizations.add(id);
+
+        try {
+            let gpsStatus = null;
+            let gpsSaved = false;
+            if (isCompletingDelivery) {
+                const gps = await captureDeliveryGps();
+                gpsStatus = gps.status;
+                const destinationCoordinates = getValidCourierCoordinates(order?.dropoff_latitude, order?.dropoff_longitude);
+                const distanceToDestination = gps.status === 'confirmed' && destinationCoordinates
+                    ? calculateDistanceMeters([gps.latitude, gps.longitude], destinationCoordinates)
+                    : null;
+                const { error } = await app.client.rpc('complete_delivery_with_gps', {
+                    p_order_id: id,
+                    p_gps_latitude: gps.latitude,
+                    p_gps_longitude: gps.longitude,
+                    p_gps_status: gps.status,
+                    p_gps_confirmed_at: gps.confirmedAt,
+                    p_destination_distance_m: distanceToDestination
+                });
+                if (error && !isDeliveryGpsRpcUnavailable(error)) {
+                    fail(error, 'Não foi possível confirmar a entrega por GPS');
+                    return;
+                }
+                if (error) {
+                    const { error: fallbackError } = await app.client.rpc('advance_delivery', {
+                        p_order_id: id,
+                        p_next_status: nextStatus
+                    });
+                    if (fallbackError) {
+                        fail(fallbackError, 'Não foi possível atualizar a entrega');
+                        return;
+                    }
+                } else {
+                    gpsSaved = true;
+                }
+            } else {
+                const { error } = await app.client.rpc('advance_delivery', { p_order_id: id, p_next_status: nextStatus });
+                if (error) {
+                    fail(error, 'Não foi possível atualizar a entrega');
+                    return;
+                }
+            }
+
+            if (isCompletingDelivery) stopCourierLocationTracking();
+            await Promise.all([carregarEntregaAtivaEntregador(), carregarPedidosDisponiveisEntregador(), carregarHistoricoEntregador()]);
+            if (!isCompletingDelivery) {
+                showMessage(`Etapa atualizada: ${STATUS_LABELS[nextStatus]}.`, 'success');
+            } else if (!gpsSaved) {
+                showMessage('Entrega concluída, mas os dados de GPS não foram salvos. Execute o SQL de atualização informado para habilitar o registro.', 'warning');
+            } else if (gpsStatus === 'confirmed') {
+                showMessage('Entrega concluída com confirmação via GPS. Ganho registrado como pendente.', 'success');
+            } else {
+                showMessage('Entrega concluída. GPS indisponível / não permitido; a conclusão foi registrada sem coordenadas. Ganho registrado como pendente.', 'warning');
+            }
+        } finally {
+            if (isCompletingDelivery) courierDeliveryFinalizations.delete(id);
         }
-        if (nextStatus === 'delivered') stopCourierLocationTracking();
-        await Promise.all([carregarEntregaAtivaEntregador(), carregarPedidosDisponiveisEntregador(), carregarHistoricoEntregador()]);
-        showMessage(nextStatus === 'delivered' ? 'Entrega concluída. Ganho registrado como pendente.' : `Etapa atualizada: ${STATUS_LABELS[nextStatus]}.`, 'success');
     }
 
     async function carregarHistoricoEntregador() {
@@ -2003,9 +2108,70 @@
             ['Criado em', new Date(order.created_at).toLocaleString('pt-BR')],
             ['Concluído em', order.delivered_at ? new Date(order.delivered_at).toLocaleString('pt-BR') : '—']
         ];
-        document.getElementById('admin-order-details').innerHTML = fields.map(([label, value]) =>
+        const details = document.getElementById('admin-order-details');
+        details.innerHTML = fields.map(([label, value]) =>
             `<p><strong>${escapeHtml(label)}:</strong> ${escapeHtml(value)}</p>`
         ).join('');
+        const gpsSection = document.createElement('section');
+        gpsSection.className = 'mt-4 space-y-2 rounded-xl border border-sky-200 bg-sky-50 p-4';
+        const gpsHeading = document.createElement('h3');
+        gpsHeading.className = 'font-bold text-slate-900';
+        gpsHeading.textContent = 'Confirmação da entrega via GPS';
+        gpsSection.appendChild(gpsHeading);
+
+        const appendGpsDetail = (label, value) => {
+            const line = document.createElement('p');
+            const labelElement = document.createElement('strong');
+            labelElement.textContent = `${label}: `;
+            line.append(labelElement, document.createTextNode(value));
+            gpsSection.appendChild(line);
+            return line;
+        };
+        const gpsStatusLabel = order.delivery_gps_status === 'confirmed'
+            ? 'Confirmada via GPS'
+            : order.delivery_gps_status === 'unavailable'
+                ? 'GPS indisponível / não permitido'
+                : order.status === 'delivered'
+                    ? 'Sem dados de GPS (pedido antigo ou atualização SQL pendente)'
+                    : 'Entrega ainda não finalizada';
+        appendGpsDetail('Status', gpsStatusLabel);
+        const deliveredAt = order.delivered_at && Number.isFinite(Date.parse(order.delivered_at))
+            ? new Date(order.delivered_at).toLocaleString('pt-BR')
+            : '—';
+        appendGpsDetail('Finalizada em', deliveredAt);
+        const gpsConfirmedAt = order.delivery_gps_confirmed_at && Number.isFinite(Date.parse(order.delivery_gps_confirmed_at))
+            ? new Date(order.delivery_gps_confirmed_at).toLocaleString('pt-BR')
+            : 'Não registrado';
+        appendGpsDetail('GPS capturado em', gpsConfirmedAt);
+
+        const hasSavedDistance = order.delivery_destination_distance_m !== null
+            && order.delivery_destination_distance_m !== undefined
+            && order.delivery_destination_distance_m !== '';
+        const distanceMeters = hasSavedDistance ? Number(order.delivery_destination_distance_m) : NaN;
+        const distanceLabel = Number.isFinite(distanceMeters) && distanceMeters >= 0
+            ? distanceMeters >= 1000
+                ? `${(distanceMeters / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} km`
+                : `${distanceMeters.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m`
+            : order.delivery_gps_status === 'confirmed'
+                ? 'Não calculada (coordenadas do destino indisponíveis)'
+                : 'Não disponível';
+        appendGpsDetail('Distância até o destino', distanceLabel);
+
+        const deliveryCoordinates = getValidCourierCoordinates(order.delivery_gps_latitude, order.delivery_gps_longitude);
+        if (deliveryCoordinates) {
+            const coordinateText = deliveryCoordinates.join(', ');
+            appendGpsDetail('Coordenadas da entrega', coordinateText);
+            const mapLink = document.createElement('a');
+            mapLink.className = 'inline-flex font-semibold text-brand-700 underline hover:text-brand-800';
+            mapLink.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(coordinateText)}`;
+            mapLink.target = '_blank';
+            mapLink.rel = 'noopener noreferrer';
+            mapLink.textContent = 'Abrir localização no Google Maps';
+            gpsSection.appendChild(mapLink);
+        } else {
+            appendGpsDetail('Coordenadas da entrega', 'Não disponíveis');
+        }
+        details.appendChild(gpsSection);
         const modal = document.getElementById('admin-order-modal');
         modal.classList.remove('hidden');
         modal.classList.add('flex');
