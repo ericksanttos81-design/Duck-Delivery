@@ -1736,6 +1736,51 @@
         document.getElementById('kpi-repasses-concluidos').textContent = money(summary.completed_payouts);
 
         const profileById = app.adminProfileById;
+        const pixList = document.getElementById('admin-courier-pix-list');
+        const pixCouriers = couriers.slice(0, 2);
+        pixList.innerHTML = pixCouriers.length ? '' : '<p class="text-xs text-slate-500">Nenhum entregador cadastrado.</p>';
+        const pixTypeLabels = { cpf: 'CPF', email: 'E-mail', phone: 'Telefone', random: 'Chave aleatória' };
+        pixCouriers.forEach(courier => {
+            const profile = profileById.get(courier.user_id) || {};
+            const article = document.createElement('article');
+            article.className = 'rounded-xl border border-slate-200 p-4 space-y-2';
+
+            const name = document.createElement('strong');
+            name.className = 'text-sm text-slate-800';
+            name.textContent = profile.full_name || 'Entregador';
+            article.appendChild(name);
+
+            const pixKey = typeof courier.pix_key === 'string' ? courier.pix_key.trim() : '';
+            if (!pixKey) {
+                const missingKey = document.createElement('p');
+                missingKey.className = 'text-xs font-semibold text-amber-800';
+                missingKey.textContent = 'Chave Pix não informada.';
+                article.appendChild(missingKey);
+            } else {
+                const pixType = document.createElement('p');
+                pixType.className = 'text-xs text-slate-600';
+                pixType.textContent = `Tipo: ${pixTypeLabels[courier.pix_type] || 'Não informado'}`;
+                article.appendChild(pixType);
+
+                const revealButton = document.createElement('button');
+                revealButton.type = 'button';
+                revealButton.className = 'rounded-lg bg-brand-50 px-3 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100';
+                revealButton.textContent = 'Visualizar chave Pix';
+                revealButton.setAttribute('aria-expanded', 'false');
+
+                const keyText = document.createElement('p');
+                keyText.className = 'hidden break-all font-mono text-sm text-slate-800';
+                keyText.textContent = pixKey;
+                revealButton.addEventListener('click', () => {
+                    const isHidden = keyText.classList.toggle('hidden');
+                    revealButton.textContent = isHidden ? 'Visualizar chave Pix' : 'Ocultar chave Pix';
+                    revealButton.setAttribute('aria-expanded', String(!isHidden));
+                });
+                article.append(revealButton, keyText);
+            }
+            pixList.appendChild(article);
+        });
+
         const reviewList = document.getElementById('admin-courier-review-list');
         reviewList.innerHTML = couriers.length ? '' : '<p class="text-xs text-slate-500">Nenhum entregador cadastrado.</p>';
         couriers.forEach(courier => {
