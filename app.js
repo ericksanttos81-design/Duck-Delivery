@@ -1239,6 +1239,48 @@
         showMessage('Você saiu da sua conta.', 'success');
     }
 
+    function selecionarAbaAdmin(section, shouldScroll) {
+        if (!roleIsAdmin()) return;
+        const buttons = Array.from(document.querySelectorAll('[data-admin-tab]'));
+        const activeButton = buttons.find(button => button.dataset.adminTab === section);
+        if (!activeButton) return;
+
+        document.querySelectorAll('[data-admin-section]').forEach(panel => {
+            panel.classList.toggle('hidden', panel.dataset.adminSection !== section);
+        });
+        const sectionCards = document.getElementById('admin-section-cards');
+        if (sectionCards) sectionCards.classList.toggle('hidden', section === 'tarifas');
+
+        buttons.forEach(button => {
+            const active = button === activeButton;
+            button.setAttribute('aria-pressed', String(active));
+            button.className = active
+                ? 'inline-flex shrink-0 items-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition'
+                : 'inline-flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-brand-300 hover:text-brand-700';
+        });
+
+        const tabList = document.getElementById('admin-section-tabs');
+        if (tabList) {
+            const activeButtonLeft = activeButton.getBoundingClientRect().left
+                - tabList.getBoundingClientRect().left
+                + tabList.scrollLeft;
+            tabList.scrollTo({
+                left: activeButtonLeft - (tabList.clientWidth - activeButton.clientWidth) / 2,
+                behavior: 'smooth'
+            });
+        }
+
+        if (shouldScroll !== false) {
+            const activePanel = Array.from(document.querySelectorAll('[data-admin-section]'))
+                .find(panel => panel.dataset.adminSection === section && !panel.classList.contains('hidden'));
+            if (activePanel) {
+                const header = document.querySelector('header');
+                const top = activePanel.getBoundingClientRect().top + window.scrollY - (header?.offsetHeight || 0) - 12;
+                window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+            }
+        }
+    }
+
     async function switchTab(tab) {
         hideMessage();
         if ((tab === 'cliente' || tab === 'entregador') && !app.user) {
@@ -1273,6 +1315,7 @@
                 desktopButton.className = `px-4 py-1.5 rounded-lg text-sm font-medium transition-all ${view === tab ? 'text-white bg-brand-500 shadow' : 'text-slate-300 hover:text-white'}`;
             }
         });
+        if (tab === 'admin') selecionarAbaAdmin('resumo', false);
         if (tab === 'cliente') setTimeout(() => mapa?.invalidateSize(), 200);
         if (tab === 'entregador') {
             if (app.profile?.role === 'courier') await carregarPainelEntregador();
@@ -2413,6 +2456,7 @@
     window.enviarFormularioAuth = enviarFormularioAuth;
     window.handleAuthButton = safely(handleAuthButton, 'Não foi possível sair da conta');
     window.switchTab = tab => switchTab(tab).catch(error => fail(error, 'Não foi possível abrir esta área'));
+    window.selecionarAbaAdmin = section => selecionarAbaAdmin(section, true);
     window.criarPedido = criarPedido;
     window.cancelarPedido = safely(cancelarPedido, 'Não foi possível cancelar o pedido');
     window.carregarPedidosCliente = () => carregarPedidosCliente().catch(error => fail(error, 'Erro ao carregar pedidos'));

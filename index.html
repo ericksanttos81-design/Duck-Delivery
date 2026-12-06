@@ -691,6 +691,34 @@
 
         <!-- ==================== VIEW 3: PAINEL ADMINISTRATIVO ==================== -->
         <section id="view-admin" class="hidden space-y-6">
+            <nav id="admin-section-tabs" aria-label="Seções do painel administrativo" class="flex gap-2 overflow-x-auto scroll-smooth rounded-2xl border border-slate-200 bg-slate-50 p-2">
+                <button type="button" data-admin-tab="resumo" aria-pressed="true" onclick="selecionarAbaAdmin('resumo')" class="inline-flex shrink-0 items-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition">
+                    <i class="fa-solid fa-chart-pie"></i> Resumo
+                </button>
+                <button type="button" data-admin-tab="pedidos" aria-pressed="false" onclick="selecionarAbaAdmin('pedidos')" class="inline-flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-brand-300 hover:text-brand-700">
+                    <i class="fa-solid fa-box"></i> Pedidos
+                </button>
+                <button type="button" data-admin-tab="entregadores" aria-pressed="false" onclick="selecionarAbaAdmin('entregadores')" class="inline-flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-brand-300 hover:text-brand-700">
+                    <i class="fa-solid fa-motorcycle"></i> Entregadores
+                </button>
+                <button type="button" data-admin-tab="clientes" aria-pressed="false" onclick="selecionarAbaAdmin('clientes')" class="inline-flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-brand-300 hover:text-brand-700">
+                    <i class="fa-solid fa-user-check"></i> Clientes
+                </button>
+                <button type="button" data-admin-tab="pagamentos" aria-pressed="false" onclick="selecionarAbaAdmin('pagamentos')" class="inline-flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-brand-300 hover:text-brand-700">
+                    <i class="fa-solid fa-money-bill-transfer"></i> Pagamentos
+                </button>
+                <button type="button" data-admin-tab="tarifas" aria-pressed="false" onclick="selecionarAbaAdmin('tarifas')" class="inline-flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-brand-300 hover:text-brand-700">
+                    <i class="fa-solid fa-sliders"></i> Tarifas
+                </button>
+                <button type="button" data-admin-tab="usuarios" aria-pressed="false" onclick="selecionarAbaAdmin('usuarios')" class="inline-flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-brand-300 hover:text-brand-700">
+                    <i class="fa-solid fa-users"></i> Usuários
+                </button>
+                <button type="button" data-admin-tab="avaliacoes" aria-pressed="false" onclick="selecionarAbaAdmin('avaliacoes')" class="inline-flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-brand-300 hover:text-brand-700">
+                    <i class="fa-solid fa-star"></i> Avaliações
+                </button>
+            </nav>
+
+            <div data-admin-section="resumo" class="space-y-6">
             <div class="overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-brand-900 p-6 text-white shadow-lg sm:p-8">
                 <div class="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
                     <div>
@@ -726,11 +754,12 @@
                 <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"><div class="mb-3 flex items-center justify-between"><p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Repasses pendentes</p><span class="grid h-8 w-8 place-items-center rounded-xl bg-amber-50 text-amber-600"><i class="fa-solid fa-clock"></i></span></div><p id="kpi-repasses-pendentes" class="text-xl font-black text-amber-600">R$ 0,00</p></div>
                 <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"><div class="mb-3 flex items-center justify-between"><p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Repasses concluídos</p><span class="grid h-8 w-8 place-items-center rounded-xl bg-emerald-50 text-emerald-600"><i class="fa-solid fa-money-bill-transfer"></i></span></div><p id="kpi-repasses-concluidos" class="text-xl font-black text-emerald-600">R$ 0,00</p></div>
             </div>
+            </div>
 
             <!-- Price Settings & User Management -->
-            <div class="grid grid-cols-1 gap-6 xl:grid-cols-12">
+            <div id="admin-section-content" class="grid grid-cols-1 gap-6">
                 <!-- Tariff Configuration Card -->
-                <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-4 xl:p-6">
+                <div data-admin-section="tarifas" class="hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:p-6">
                     <h3 class="text-base font-bold text-dark-900 mb-4 flex items-center">
                         <i class="fa-solid fa-sliders text-brand-500 mr-2"></i> Configuração de Tarifas
                     </h3>
@@ -770,8 +799,8 @@
                 </div>
 
                 <!-- Global Order Monitor -->
-                <div class="space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-8 xl:p-6">
-                    <div class="border-b border-slate-100 pb-5">
+                <div id="admin-section-cards" class="space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:p-6">
+                    <div data-admin-section="entregadores" class="hidden border-b border-slate-100 pb-5">
                         <h3 class="text-base font-bold text-dark-900 mb-4 flex items-center">
                             <i class="fa-solid fa-id-card text-brand-500 mr-2"></i> Análise e gestão de entregadores
                         </h3>
@@ -779,7 +808,7 @@
                             <p class="text-xs text-slate-500">Nenhum cadastro pendente.</p>
                         </div>
                     </div>
-                    <div class="border-b border-slate-100 pb-5">
+                    <div data-admin-section="clientes" class="hidden border-b border-slate-100 pb-5">
                         <h3 class="text-base font-bold text-dark-900 mb-4 flex items-center">
                             <i class="fa-solid fa-user-check text-brand-500 mr-2"></i> Aprovação de clientes
                         </h3>
@@ -788,7 +817,7 @@
                             <p class="text-xs text-slate-500">Nenhum cliente cadastrado.</p>
                         </div>
                     </div>
-                    <div class="border-b border-slate-100 pb-5">
+                    <div data-admin-section="pagamentos" class="hidden border-b border-slate-100 pb-5">
                         <h3 class="text-base font-bold text-dark-900 mb-4">Pagamentos de entregadores</h3>
                         <div class="mb-5 border-b border-slate-100 pb-5">
                             <h4 class="mb-2 text-sm font-bold text-dark-900">Chaves Pix dos entregadores</h4>
@@ -801,7 +830,7 @@
                             <p class="text-xs text-slate-500">Nenhum pagamento pendente.</p>
                         </div>
                     </div>
-                    <div>
+                    <div data-admin-section="pedidos" class="hidden">
                         <h3 class="text-base font-bold text-dark-900 mb-4 flex items-center">
                             <i class="fa-solid fa-globe text-brand-500 mr-2"></i> Monitor Geral de Pedidos
                         </h3>
@@ -834,7 +863,7 @@
                     </div>
 
                     <!-- User Management Section -->
-                    <div class="border-t border-slate-100 pt-5">
+                    <div data-admin-section="usuarios" class="hidden border-t border-slate-100 pt-5">
                         <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                             <div>
                                 <h3 class="text-base font-bold text-dark-900 flex items-center">
@@ -877,13 +906,13 @@
                             </table>
                         </div>
                     </div>
-                    <div class="border-t border-slate-100 pt-4">
+                    <div data-admin-section="avaliacoes" class="hidden border-t border-slate-100 pt-4">
                         <h3 class="text-base font-bold text-dark-900 mb-4"><i class="fa-solid fa-star mr-2 text-amber-500"></i>Avaliações recebidas</h3>
                         <div id="admin-ratings-list" class="space-y-3">
                             <p class="text-xs text-slate-500">Nenhuma avaliação recebida.</p>
                         </div>
                     </div>
-                    <div class="border-t border-slate-100 pt-4">
+                    <div data-admin-section="resumo" class="border-t border-slate-100 pt-4">
                         <h3 class="text-base font-bold text-dark-900 mb-4"><i class="fa-solid fa-clock-rotate-left mr-2 text-slate-500"></i>Atividades administrativas</h3>
                         <div id="admin-activity-list" class="space-y-3">
                             <p class="text-xs text-slate-500">Nenhuma atividade registrada.</p>
