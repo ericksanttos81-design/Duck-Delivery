@@ -2104,10 +2104,21 @@
                 <td class="py-2 px-3">${order.vehicle_type === 'motorcycle' ? 'Motocicleta' : 'Bicicleta'}</td>
                 <td class="py-2 px-3">${money(order.total_amount)}</td>
                 <td class="py-2 px-3">${escapeHtml(STATUS_LABELS[order.status] || order.status)}</td>
-                <td class="py-2 px-3"><button data-order-id="${escapeHtml(order.id)}" class="text-brand-700 underline">Ver</button></td>
+                <td class="py-2 px-3">
+                    <button data-order-id="${escapeHtml(order.id)}" class="text-brand-700 underline">Ver</button>
+                    <button data-order-delete-id="${escapeHtml(order.id)}" class="ml-2 text-rose-700 underline">Excluir</button>
+                </td>
             </tr>
         `).join('');
         orderBody.querySelectorAll('[data-order-id]').forEach(button => button.addEventListener('click', () => mostrarDetalhesPedidoAdmin(button.dataset.orderId)));
+        orderBody.querySelectorAll('[data-order-delete-id]').forEach(button => button.addEventListener('click', () => {
+            button.disabled = true;
+            excluirPedidoAdmin(button.dataset.orderDeleteId)
+                .catch(error => fail(error, 'Não foi possível excluir o pedido'))
+                .finally(() => {
+                    if (button.isConnected) button.disabled = false;
+                });
+        }));
     }
 
     async function filtrarPedidosAdmin() {
@@ -2116,6 +2127,26 @@
         } catch (error) {
             fail(error, 'Não foi possível filtrar os pedidos administrativos');
         }
+    }
+
+    async function excluirPedidoAdmin(orderId) {
+        if (!roleIsAdmin() || !orderId) return;
+        const order = app.adminOrders.find(item => item.id === orderId);
+        if (!order) return;
+        const orderLabel = orderId.slice(0, 8).toUpperCase();
+        if (!confirm(`Excluir permanentemente o pedido ${orderLabel}? A exclusão removerá o pedido do painel de gestão e do banco de dados Supabase, incluindo os registros dependentes, e não poderá ser desfeita.`)) return;
+
+        const { error } = await app.client.rpc('admin_delete_delivery_order', { p_order_id: orderId });
+        if (error) throw error;
+
+        app.adminOrders = app.adminOrders.filter(item => item.id !== orderId);
+        app.adminOrderTotal = Math.max(0, app.adminOrderTotal - 1);
+        app.adminOrderOffset = app.adminOrders.length;
+        renderAdminOrders();
+        document.getElementById('admin-orders-load-more').classList.toggle('hidden', app.adminOrders.length >= app.adminOrderTotal);
+
+        await carregarDashboardAdmin();
+        showMessage('Pedido excluído permanentemente.', 'success');
     }
 
     async function carregarMaisPedidosAdmin() {
