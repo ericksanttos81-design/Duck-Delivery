@@ -2019,9 +2019,20 @@
                 <div class="flex flex-wrap gap-2">
                     ${pending ? '<button data-approve-client class="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-700">Aprovar cliente</button>' : ''}
                     <button data-toggle-client-block class="rounded-lg ${blocked ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'} px-3 py-2 text-xs font-bold text-white transition">${blocked ? 'Desbloquear e aprovar' : 'Bloquear cliente'}</button>
+                    <button data-delete-client class="rounded-lg bg-rose-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-rose-800 disabled:cursor-not-allowed disabled:opacity-50">Excluir</button>
                 </div>`;
             article.querySelector('[data-approve-client]')?.addEventListener('click', () => aprovarContaAdmin(profile.id).catch(error => fail(error, 'Não foi possível aprovar o cadastro')));
             article.querySelector('[data-toggle-client-block]').addEventListener('click', () => alterarBloqueioConta(profile.id, !blocked).catch(error => fail(error, 'Não foi possível atualizar o status do cliente')));
+            article.querySelector('[data-delete-client]').addEventListener('click', event => {
+                const button = event.currentTarget;
+                button.disabled = true;
+                const confirmationMessage = `Excluir permanentemente o cadastro de ${profile.full_name || 'este cliente'}? O cadastro e os dados vinculados serão removidos do banco de dados Supabase. Esta ação não pode ser desfeita.`;
+                excluirContaAdmin(profile.id, confirmationMessage)
+                    .catch(error => fail(error, 'Não foi possível excluir o cadastro do cliente'))
+                    .finally(() => {
+                        if (button.isConnected) button.disabled = false;
+                    });
+            });
             clientReviewList.appendChild(article);
         });
 
@@ -2366,14 +2377,14 @@
         showMessage('Cadastro aprovado. O status foi atualizado no Supabase.', 'success');
     }
 
-    async function excluirContaAdmin(userId) {
+    async function excluirContaAdmin(userId, confirmationMessage) {
         if (!roleIsAdmin() || !userId || userId === app.user.id) return;
         const profile = app.adminProfileById.get(userId);
         if (profile && isAdminEmail(profile.email)) {
             showMessage('Contas administrativas não podem ser excluídas.', 'error');
             return;
         }
-        if (!confirm('Tem certeza que deseja excluir permanentemente esta conta? Esta ação não pode ser desfeita.')) return;
+        if (!confirm(confirmationMessage || 'Tem certeza que deseja excluir permanentemente esta conta? Esta ação não pode ser desfeita.')) return;
 
         const storage = app.client.storage.from(DOCUMENT_BUCKET);
         const paths = [];
