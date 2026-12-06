@@ -224,7 +224,7 @@
         if (!roleIsAdmin()) carregarPedidosCliente().catch(error => fail(error, 'Erro ao carregar pedidos do parceiro'));
         if (app.profile?.role === 'client' && app.profile.account_status === 'approved' && !roleIsAdmin()) subscribeClientOrderUpdates();
         if (app.profile?.role === 'courier' && !roleIsAdmin()) {
-            await carregarPainelEntregador();
+            await switchTab('entregador');
             if (app.profile.account_status === 'approved' && app.courier?.approval_status === 'approved') {
                 app.refreshTimer = setInterval(() => {
                     Promise.all([carregarPedidosDisponiveisEntregador(), carregarEntregaAtivaEntregador()])
