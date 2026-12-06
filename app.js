@@ -1798,6 +1798,43 @@
         `).join('') : '<p class="text-sm text-slate-500">Nenhum serviço concluído.</p>';
     }
 
+    async function carregarTodosEntregadoresPixAdmin() {
+        const courierProfiles = [];
+        const pageSize = 100;
+        let offset = 0;
+        while (true) {
+            const { data, error } = await app.client.from('profiles')
+                .select('id,full_name,email,role,created_at')
+                .eq('role', 'courier')
+                .order('created_at', { ascending: false })
+                .order('id', { ascending: true })
+                .range(offset, offset + pageSize - 1);
+            if (error) throw error;
+            const page = data || [];
+            courierProfiles.push(...page);
+            if (page.length < pageSize) break;
+            offset += pageSize;
+        }
+
+        const eligibleProfiles = courierProfiles.filter(profile => !isAdminEmail(profile.email));
+        const courierIds = eligibleProfiles.map(profile => profile.id);
+        const courierRows = [];
+        for (let offset = 0; offset < courierIds.length; offset += pageSize) {
+            const ids = courierIds.slice(offset, offset + pageSize);
+            const { data, error } = await app.client.from('courier_profiles')
+                .select('user_id,pix_type,pix_key')
+                .in('user_id', ids);
+            if (error) throw error;
+            courierRows.push(...(data || []));
+        }
+
+        const couriersByUserId = new Map(courierRows.map(courier => [courier.user_id, courier]));
+        return eligibleProfiles.map(profile => ({
+            profile,
+            courier: couriersByUserId.get(profile.id) || { pix_type: null, pix_key: null }
+        }));
+    }
+
     async function carregarDadosDashboardAdmin() {
         if (!roleIsAdmin()) return;
         const [
@@ -1807,7 +1844,8 @@
             { data: ratings, error: ratingsError },
             { data: activities, error: activitiesError },
             { data: adminProfiles, error: adminProfilesError },
-            { data: currentAdminProfile, error: currentAdminProfileError }
+            { data: currentAdminProfile, error: currentAdminProfileError },
+            pixCouriers
         ] = await Promise.all([
             app.client.from('profiles').select('id,full_name,email,role,phone,account_status,block_reason').order('created_at', { ascending: false }).limit(100),
             app.client.from('courier_profiles').select('*').order('created_at', { ascending: false }).limit(100),
@@ -1815,7 +1853,8 @@
             app.client.from('courier_ratings').select('*').order('created_at', { ascending: false }).limit(100),
             app.client.from('admin_activity_log').select('*').order('created_at', { ascending: false }).limit(100),
             app.client.from('profiles').select('id,full_name,email,role,phone,account_status,block_reason').in('email', Array.from(ADMIN_EMAILS)),
-            app.client.from('profiles').select('id,full_name,email,role,phone,account_status,block_reason').eq('id', app.user.id).maybeSingle()
+            app.client.from('profiles').select('id,full_name,email,role,phone,account_status,block_reason').eq('id', app.user.id).maybeSingle(),
+            carregarTodosEntregadoresPixAdmin()
         ]);
         if (profileError) throw profileError;
         if (courierError) throw courierError;
@@ -1842,11 +1881,9 @@
 
         const profileById = app.adminProfileById;
         const pixList = document.getElementById('admin-courier-pix-list');
-        const pixCouriers = couriers.slice(0, 2);
         pixList.innerHTML = pixCouriers.length ? '' : '<p class="text-xs text-slate-500">Nenhum entregador cadastrado.</p>';
         const pixTypeLabels = { cpf: 'CPF', email: 'E-mail', phone: 'Telefone', random: 'Chave aleatória' };
-        pixCouriers.forEach(courier => {
-            const profile = profileById.get(courier.user_id) || {};
+        pixCouriers.forEach(({ courier, profile }) => {
             const article = document.createElement('article');
             article.className = 'rounded-xl border border-slate-200 p-4 space-y-2';
 
