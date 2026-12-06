@@ -296,6 +296,26 @@
         if (section) section.classList.toggle('hidden', !visible);
     }
 
+    function atualizarBotaoStatusEntregador(isOnline, label) {
+        const online = Boolean(isOnline);
+        const statusButton = document.getElementById('courier-bottom-status-button');
+        const statusLabel = document.getElementById('courier-bottom-status');
+        const statusText = label || (online ? 'Livre' : 'Offline');
+        if (statusLabel) statusLabel.textContent = statusText;
+        if (!statusButton) return;
+
+        const allColorClasses = [
+            'bg-brand-600', 'hover:bg-brand-700',
+            'bg-emerald-600', 'hover:bg-emerald-700',
+            'bg-rose-600', 'hover:bg-rose-700'
+        ];
+        const statusColorClasses = statusText === 'Em entrega'
+            ? ['bg-brand-600', 'hover:bg-brand-700']
+            : online ? ['bg-emerald-600', 'hover:bg-emerald-700'] : ['bg-rose-600', 'hover:bg-rose-700'];
+        statusButton.classList.remove(...allColorClasses);
+        statusButton.classList.add(...statusColorClasses);
+    }
+
     function stopCourierOfferCountdown(orderId) {
         if (!courierOfferCountdown || (orderId && courierOfferCountdown.orderId !== orderId)) return;
         if (courierOfferCountdown.interval) clearInterval(courierOfferCountdown.interval);
@@ -1551,7 +1571,7 @@
         availabilityToggle.disabled = !approved;
         availabilityToggle.checked = Boolean(approved && app.courier.is_online);
         document.getElementById('status-online-text').textContent = availabilityToggle.checked ? 'ONLINE' : 'OFFLINE';
-        document.getElementById('courier-bottom-status').textContent = availabilityToggle.checked ? 'Livre' : 'Offline';
+        atualizarBotaoStatusEntregador(availabilityToggle.checked);
         if (!approved) {
             courierAvailableOffers = [];
             document.getElementById('courier-work-area').classList.add('hidden');
@@ -1651,7 +1671,7 @@
         app.courier.is_online = online;
         const status = document.getElementById('status-online-text');
         if (status) status.textContent = online ? 'ONLINE' : 'OFFLINE';
-        document.getElementById('courier-bottom-status').textContent = online ? 'Livre' : 'Offline';
+        atualizarBotaoStatusEntregador(online);
         await carregarPedidosDisponiveisEntregador();
     }
 
@@ -1733,12 +1753,12 @@
         if (!data) {
             container.className = 'bg-slate-50 border border-slate-200 rounded-xl p-5 text-center text-slate-500';
             container.textContent = 'Nenhuma entrega em andamento.';
-            document.getElementById('courier-bottom-status').textContent = app.courier.is_online ? 'Livre' : 'Offline';
+            atualizarBotaoStatusEntregador(app.courier.is_online);
             setCourierAvailableOrdersVisibility(true);
             await atualizarMapaEntregaEntregador(null);
             return;
         }
-        document.getElementById('courier-bottom-status').textContent = 'Em entrega';
+        atualizarBotaoStatusEntregador(app.courier.is_online, 'Em entrega');
         courierMapEnabled = true;
         setCourierAvailableOrdersVisibility(false);
         const nextStep = {
@@ -2529,6 +2549,7 @@
         if (toggle && status) {
             toggle.checked = Boolean(app.courier?.is_online && app.courier?.approval_status === 'approved');
             status.textContent = toggle.checked ? 'ONLINE' : 'OFFLINE';
+            atualizarBotaoStatusEntregador(toggle.checked);
         }
     };
 
