@@ -75,8 +75,13 @@
     let clientOrdersRefreshTimer = null;
     const markerAnimations = new WeakMap();
     let legalModalTrigger = null;
+    let loginSuccessMessageTimeout = null;
 
     function showMessage(message, type) {
+        if (loginSuccessMessageTimeout !== null) {
+            clearTimeout(loginSuccessMessageTimeout);
+            loginSuccessMessageTimeout = null;
+        }
         const element = document.getElementById('app-message');
         const style = type === 'error'
             ? 'bg-rose-50 text-rose-800 border border-rose-200'
@@ -85,9 +90,21 @@
         element.textContent = message;
         element.classList.remove('hidden');
         element.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        if (message === 'Acesso realizado com sucesso.' && type === 'success') {
+            loginSuccessMessageTimeout = setTimeout(() => {
+                loginSuccessMessageTimeout = null;
+                if (element.textContent !== message) return;
+                element.textContent = '';
+                element.classList.add('hidden');
+            }, 5000);
+        }
     }
 
     function hideMessage() {
+        if (loginSuccessMessageTimeout !== null) {
+            clearTimeout(loginSuccessMessageTimeout);
+            loginSuccessMessageTimeout = null;
+        }
         document.getElementById('app-message').classList.add('hidden');
     }
 
