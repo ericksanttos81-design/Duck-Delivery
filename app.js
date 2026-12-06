@@ -1246,10 +1246,10 @@
         if (!activeButton) return;
 
         document.querySelectorAll('[data-admin-section]').forEach(panel => {
-            panel.classList.toggle('hidden', panel.dataset.adminSection !== section);
+            panel.classList.toggle('hidden', panel.id === 'admin-activity-section' || panel.dataset.adminSection !== section);
         });
         const sectionCards = document.getElementById('admin-section-cards');
-        if (sectionCards) sectionCards.classList.toggle('hidden', section === 'tarifas');
+        if (sectionCards) sectionCards.classList.toggle('hidden', section === 'tarifas' || section === 'resumo');
 
         buttons.forEach(button => {
             const active = button === activeButton;
