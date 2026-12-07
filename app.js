@@ -65,6 +65,9 @@
     let courierLocationRequestPromise = null;
     let courierLocationRequestedAt = 0;
     let courierAvailableOffers = [];
+    let courierActiveOrder = null;
+    let courierCancelledOrders = [];
+    let courierSelectedDeliveryTab = 'pending';
     let courierOfferCountdown = null;
     let courierOfferAudioContext = null;
     let courierOfferAudioResumePending = false;
@@ -285,7 +288,10 @@
     function clearCourierDashboard() {
         stopCourierLocationTracking();
         courierAvailableOffers = [];
+        courierActiveOrder = null;
+        courierCancelledOrders = [];
         renderCourierOffer(null);
+        renderCourierDeliveryTabs();
         document.getElementById('courier-registration-required').classList.remove('hidden');
         document.getElementById('courier-dashboard').classList.add('hidden');
         document.getElementById('courier-work-area').classList.add('hidden');
@@ -311,6 +317,90 @@
     function setCourierAvailableOrdersVisibility(visible) {
         const section = document.getElementById('courier-available-orders-section');
         if (section) section.classList.toggle('hidden', !visible);
+    }
+
+    function selecionarAbaEntregador(tab) {
+        if (!['cancelled', 'pending', 'scheduled'].includes(tab)) return;
+        courierSelectedDeliveryTab = tab;
+        document.querySelectorAll('#courier-delivery-tabs [role="tab"]').forEach(button => {
+            const selected = button.dataset.deliveryTab === tab;
+            button.setAttribute('aria-selected', String(selected));
+            button.className = `inline-flex min-w-0 cursor-pointer items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-[11px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 sm:gap-2 sm:px-2 sm:text-xs ${selected
+                ? 'bg-white font-bold text-brand-700 shadow-sm'
+                : 'font-semibold text-slate-600'}`;
+        });
+        ['cancelled', 'pending', 'scheduled'].forEach(name => {
+            const panel = document.getElementById(`courier-delivery-tab-${name}`);
+            if (panel) panel.classList.toggle('hidden', name !== tab);
+        });
+    }
+
+    function renderCourierDeliveryTabs() {
+        const immediateOrders = courierAvailableOffers.filter(order => !order.is_scheduled);
+        const scheduledOrders = courierAvailableOffers.filter(order => order.is_scheduled);
+        const cancelledContainer = document.getElementById('container-pedidos-cancelados');
+        const immediateContainer = document.getElementById('container-pedidos-disponiveis');
+        const scheduledContainer = document.getElementById('container-pedidos-programados');
+        if (!cancelledContainer || !immediateContainer || !scheduledContainer) return;
+
+        const activeIsScheduled = Boolean(courierActiveOrder?.is_scheduled);
+        const pendingCount = immediateOrders.length + (courierActiveOrder && !activeIsScheduled ? 1 : 0);
+        const scheduledCount = scheduledOrders.length + (activeIsScheduled ? 1 : 0);
+        document.getElementById('courier-tab-cancelled-count').textContent = String(courierCancelledOrders.length);
+        document.getElementById('courier-tab-pending-count').textContent = String(pendingCount);
+        document.getElementById('courier-tab-scheduled-count').textContent = String(scheduledCount);
+        document.getElementById('badge-count-disponiveis').textContent = String(immediateOrders.length);
+        document.getElementById('badge-count-programadas').textContent = String(scheduledOrders.length);
+        document.getElementById('courier-pending-active-hint').classList.toggle('hidden', !activeIsScheduled);
+
+        const renderOffers = (orders, isScheduled) => orders.length ? orders.map(order => `
+            <article class="rounded-xl border ${isScheduled ? 'border-violet-200' : 'border-slate-200'} bg-white p-4 shadow-sm space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <strong class="text-sm text-brand-600">Pedido ${escapeHtml(order.id.slice(0, 8).toUpperCase())}</strong>
+                    <strong class="text-lg font-black text-emerald-700">${money(order.courier_amount)}</strong>
+                </div>
+                ${isScheduled ? `<div class="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-900"><strong class="inline-flex items-center gap-1"><i class="fa-solid fa-calendar-check"></i> Entrega Programada</strong><p class="mt-1"><strong>Coleta marcada:</strong> ${escapeHtml(formatOrderDateTime(order.scheduled_pickup_at))}</p><p><strong>Limite para aceite:</strong> ${escapeHtml(formatOrderDateTime(order.expires_at))}</p></div>` : ''}
+                <p class="text-xs leading-relaxed text-slate-600"><strong>Coleta:</strong> ${escapeHtml(order.pickup_address)}</p>
+                <p class="text-xs leading-relaxed text-slate-600"><strong>Entrega:</strong> ${escapeHtml(order.dropoff_address)}</p>
+                <p class="text-xs text-slate-600"><strong>Distância:</strong> ${Number(order.distance_km).toLocaleString('pt-BR')} km · ${order.vehicle_type === 'motorcycle' ? 'Motocicleta' : 'Bicicleta'}</p>
+                <p class="text-xs text-slate-600"><strong>Produto:</strong> ${escapeHtml(order.description)}</p>
+                ${order.notes ? `<p class="text-xs text-slate-600"><strong>Observações:</strong> ${escapeHtml(order.notes)}</p>` : ''}
+                <div class="flex gap-2 pt-1">
+                    <button data-accept-id="${escapeHtml(order.id)}" ${courierActiveOrder || !app.courier?.is_online ? 'disabled' : ''} class="flex-1 rounded-lg bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">Aceitar</button>
+                    <button data-reject-id="${escapeHtml(order.id)}" class="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600">Recusar</button>
+                </div>
+            </article>
+        `).join('') : `<p class="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">${isScheduled ? 'Nenhuma entrega programada disponível no momento.' : app.courier?.is_online ? 'Nenhuma solicitação imediata disponível no momento.' : 'Fique online para receber solicitações.'}</p>`;
+
+        immediateContainer.innerHTML = renderOffers(immediateOrders, false);
+        scheduledContainer.innerHTML = renderOffers(scheduledOrders, true);
+        cancelledContainer.innerHTML = courierCancelledOrders.length ? courierCancelledOrders.map(order => `
+            <article class="rounded-xl border border-rose-100 bg-white p-4 shadow-sm space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <strong class="text-sm text-slate-800">Pedido ${escapeHtml(order.id.slice(0, 8).toUpperCase())}</strong>
+                    <span class="rounded-full bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700">${escapeHtml(STATUS_LABELS[order.status] || order.status)}</span>
+                    <strong class="text-sm text-slate-700">${money(order.courier_amount)}</strong>
+                </div>
+                ${order.is_scheduled ? `<p class="text-xs font-semibold text-violet-700">Entrega programada · coleta ${escapeHtml(formatOrderDateTime(order.scheduled_pickup_at))} · limite ${escapeHtml(formatOrderDateTime(order.expires_at))}</p>` : ''}
+                <p class="text-xs text-slate-600"><strong>Coleta:</strong> ${escapeHtml(order.pickup_address)}</p>
+                <p class="text-xs text-slate-600"><strong>Entrega:</strong> ${escapeHtml(order.dropoff_address)}</p>
+                <p class="text-xs text-slate-600"><strong>Distância:</strong> ${Number(order.distance_km).toLocaleString('pt-BR')} km · ${escapeHtml(order.description)}</p>
+                ${order.notes ? `<p class="text-xs text-slate-600"><strong>Observações:</strong> ${escapeHtml(order.notes)}</p>` : ''}
+            </article>
+        `).join('') : '<p class="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">Nenhuma entrega cancelada ou expirada vinculada à sua conta.</p>';
+
+        immediateContainer.querySelectorAll('[data-accept-id]').forEach(button => {
+            button.addEventListener('click', () => aceitarPedido(button.dataset.acceptId));
+        });
+        scheduledContainer.querySelectorAll('[data-accept-id]').forEach(button => {
+            button.addEventListener('click', () => aceitarPedido(button.dataset.acceptId));
+        });
+        immediateContainer.querySelectorAll('[data-reject-id]').forEach(button => {
+            button.addEventListener('click', () => recusarPedido(button.dataset.rejectId));
+        });
+        scheduledContainer.querySelectorAll('[data-reject-id]').forEach(button => {
+            button.addEventListener('click', () => recusarPedido(button.dataset.rejectId));
+        });
     }
 
     function atualizarBotaoStatusEntregador(isOnline, label) {
@@ -450,7 +540,7 @@
 
         const hasOffer = Boolean(order);
         offerCard.classList.toggle('hidden', !hasOffer);
-        historyPanel.classList.toggle('hidden', hasOffer);
+        historyPanel.classList.remove('hidden');
         if (!hasOffer) {
             stopCourierOfferCountdown();
             courierOfferCountdown = null;
@@ -1847,14 +1937,18 @@
 
     async function carregarPedidosDisponiveisEntregador() {
         const container = document.getElementById('container-pedidos-disponiveis');
-        const badge = document.getElementById('badge-count-disponiveis');
         if (!container || !app.user || app.profile?.account_status !== 'approved' || app.courier?.approval_status !== 'approved') return;
+        const { data: cancelledOrders, error: cancelledError } = await app.client.from('delivery_orders').select('*')
+            .eq('courier_id', app.user.id).in('status', ['cancelled', 'expired'])
+            .order('updated_at', { ascending: false }).limit(50);
+        if (cancelledError) throw cancelledError;
+        courierCancelledOrders = cancelledOrders || [];
+
         if (!app.courier.is_online) {
             courierAvailableOffers = [];
-            badge.textContent = '0';
             const navBadge = document.getElementById('courier-nav-order-count');
-            if (navBadge) navBadge.textContent = badge.textContent;
-            container.innerHTML = '<p class="text-sm text-slate-500">Fique online para receber solicitações.</p>';
+            if (navBadge) navBadge.textContent = '0';
+            renderCourierDeliveryTabs();
             if (!document.getElementById('courier-delivery-panel').classList.contains('hidden')) showNextCourierOffer();
             return;
         }
@@ -1869,36 +1963,21 @@
         const available = (orders || []).filter(order => !rejected.has(order.id)
             && (!order.is_scheduled || new Date(order.expires_at).getTime() > now));
         courierAvailableOffers = available;
-        badge.textContent = String(available.length);
         const navBadge = document.getElementById('courier-nav-order-count');
-        if (navBadge) navBadge.textContent = badge.textContent;
+        if (navBadge) navBadge.textContent = String(available.length);
+        renderCourierDeliveryTabs();
         if (!document.getElementById('courier-delivery-panel').classList.contains('hidden')) showNextCourierOffer();
-        if (!available.length) {
-            container.innerHTML = '<p class="text-sm text-slate-500">Nenhuma solicitação disponível no momento.</p>';
-            return;
-        }
-        container.innerHTML = available.map(order => `
-            <article class="border border-slate-200 rounded-xl p-4 space-y-2">
-                <div class="flex justify-between gap-2"><strong class="text-sm text-brand-600">Pedido ${escapeHtml(order.id.slice(0, 8).toUpperCase())}</strong><strong class="text-sm text-emerald-700">${money(order.courier_amount)}</strong></div>
-                ${order.is_scheduled ? `<div class="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-900"><strong class="inline-flex items-center gap-1"><i class="fa-solid fa-calendar-check"></i> Entrega Programada</strong><p class="mt-1"><strong>Coleta:</strong> ${escapeHtml(formatOrderDateTime(order.scheduled_pickup_at))}</p><p><strong>Expira:</strong> ${escapeHtml(formatOrderDateTime(order.expires_at))}</p></div>` : ''}
-                <p class="text-xs text-slate-600"><strong>Coleta:</strong> ${escapeHtml(order.pickup_address)}</p>
-                <p class="text-xs text-slate-600"><strong>Destino:</strong> ${escapeHtml(order.dropoff_address)}</p>
-                <p class="text-xs text-slate-600"><strong>Distância estimada:</strong> ${Number(order.distance_km).toLocaleString('pt-BR')} km · ${order.vehicle_type === 'motorcycle' ? 'Motocicleta' : 'Bicicleta'}</p>
-                <p class="text-xs text-slate-600"><strong>Produto:</strong> ${escapeHtml(order.description)}</p>
-                <div class="flex gap-2 pt-1"><button data-accept-id="${escapeHtml(order.id)}" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2 rounded-lg">Aceitar</button><button data-reject-id="${escapeHtml(order.id)}" class="border border-slate-200 text-slate-600 text-xs font-semibold px-4 py-2 rounded-lg">Recusar</button></div>
-            </article>
-        `).join('');
-        container.querySelectorAll('[data-accept-id]').forEach(button => button.addEventListener('click', () => aceitarPedido(button.dataset.acceptId)));
-        container.querySelectorAll('[data-reject-id]').forEach(button => button.addEventListener('click', () => recusarPedido(button.dataset.rejectId)));
     }
 
     async function aceitarPedido(id) {
+        const selectedOrder = courierAvailableOffers.find(order => order.id === id);
         stopCourierOfferCountdown(id);
         const { error } = await app.client.rpc('accept_delivery', { p_order_id: id });
         if (error) {
             fail(error, 'Não foi possível aceitar a solicitação');
             return;
         }
+        if (selectedOrder?.is_scheduled) selecionarAbaEntregador('scheduled');
         courierMapEnabled = true;
         setCourierMapVisibility(true);
         await Promise.all([carregarPedidosDisponiveisEntregador(), carregarEntregaAtivaEntregador()]);
@@ -1924,13 +2003,19 @@
             .order('created_at', { ascending: false }).limit(1).maybeSingle();
         if (error) throw error;
         if (!data) {
+            courierActiveOrder = null;
             container.className = 'bg-slate-50 border border-slate-200 rounded-xl p-5 text-center text-slate-500';
             container.textContent = 'Nenhuma entrega em andamento.';
+            document.getElementById('courier-active-pending-slot').appendChild(container);
             atualizarBotaoStatusEntregador(app.courier.is_online);
             setCourierAvailableOrdersVisibility(true);
+            renderCourierDeliveryTabs();
             await atualizarMapaEntregaEntregador(null);
             return;
         }
+        courierActiveOrder = data;
+        const activeSlot = document.getElementById(data.is_scheduled ? 'courier-active-scheduled-slot' : 'courier-active-pending-slot');
+        activeSlot.appendChild(container);
         atualizarBotaoStatusEntregador(app.courier.is_online, 'Em entrega');
         courierMapEnabled = true;
         setCourierAvailableOrdersVisibility(false);
@@ -1947,10 +2032,11 @@
         container.className = 'bg-white border-2 border-emerald-500 rounded-xl p-5 space-y-4';
         container.innerHTML = `
             <div class="flex justify-between items-center"><strong>Pedido ${escapeHtml(data.id.slice(0, 8).toUpperCase())}</strong><span class="text-xs font-semibold text-brand-700">${escapeHtml(STATUS_LABELS[data.status])}</span></div>
-            <div class="text-xs space-y-1 text-slate-600"><p><strong>Coleta:</strong> ${escapeHtml(data.pickup_address)}</p>${data.is_scheduled ? `<p><strong>Horário programado:</strong> ${escapeHtml(formatOrderDateTime(data.scheduled_pickup_at))}</p>` : ''}<p><strong>Destino:</strong> ${escapeHtml(data.dropoff_address)}</p><p><strong>Produto:</strong> ${escapeHtml(data.description)}</p><p><strong>Distância:</strong> ${Number(data.distance_km).toLocaleString('pt-BR')} km</p><p><strong>Valor oferecido:</strong> ${money(data.courier_amount)}</p>${data.notes ? `<p><strong>Instruções:</strong> ${escapeHtml(data.notes)}</p>` : ''}</div>
+            <div class="text-xs space-y-1 text-slate-600"><p><strong>Coleta:</strong> ${escapeHtml(data.pickup_address)}</p>${data.is_scheduled ? `<p><strong>Horário programado:</strong> ${escapeHtml(formatOrderDateTime(data.scheduled_pickup_at))}</p><p><strong>Limite para aceite:</strong> ${escapeHtml(formatOrderDateTime(data.expires_at))}</p>` : ''}<p><strong>Destino:</strong> ${escapeHtml(data.dropoff_address)}</p><p><strong>Produto:</strong> ${escapeHtml(data.description)}</p><p><strong>Distância:</strong> ${Number(data.distance_km).toLocaleString('pt-BR')} km</p><p><strong>Valor oferecido:</strong> ${money(data.courier_amount)}</p>${data.notes ? `<p><strong>Instruções:</strong> ${escapeHtml(data.notes)}</p>` : ''}</div>
             <button type="button" data-open-navigation class="w-full border border-brand-600 text-brand-700 hover:bg-brand-50 text-sm font-bold py-2.5 rounded-lg"><i class="fa-solid fa-diamond-turn-right mr-1"></i>Navegar no GPS</button>
             <button data-next-status="${nextStep[0]}" ${awaitingScheduledPickup ? 'disabled' : ''} class="w-full bg-brand-600 hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-slate-400 text-white text-sm font-bold py-2.5 rounded-lg">${nextStepLabel}</button>
         `;
+        renderCourierDeliveryTabs();
         if (!document.getElementById('courier-delivery-panel').classList.contains('hidden')) showNextCourierOffer();
         container.querySelector('[data-open-navigation]').addEventListener('click', () => {
             window.location.assign(buildGoogleMapsDirectionsUrl(data));
@@ -2706,6 +2792,7 @@
     window.fecharDetalhesPedidoAdmin = fecharDetalhesPedidoAdmin;
     window.carregarPedidosDisponiveisEntregador = () => carregarPedidosDisponiveisEntregador().catch(error => fail(error, 'Erro ao carregar solicitações'));
     window.carregarEntregaAtivaEntregador = () => carregarEntregaAtivaEntregador().catch(error => fail(error, 'Erro ao carregar entrega ativa'));
+    window.selecionarAbaEntregador = selecionarAbaEntregador;
     window.carregarPainelEntregador = () => carregarPainelEntregador().catch(error => fail(error, 'Erro ao carregar área do entregador'));
     window.salvarPerfilEntregador = safely(salvarPerfilEntregador, 'Não foi possível salvar o cadastro');
     window.atualizarCamposVeiculo = atualizarCamposVeiculo;

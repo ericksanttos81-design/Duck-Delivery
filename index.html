@@ -680,20 +680,42 @@
                                     <i class="fa-solid fa-xmark" aria-hidden="true"></i>
                                 </button>
                             </div>
+                            <div id="courier-delivery-tabs" role="tablist" aria-label="Categorias de entregas" class="mb-4 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
+                                <button id="courier-tab-cancelled" type="button" role="tab" data-delivery-tab="cancelled" aria-selected="false" aria-controls="courier-delivery-tab-cancelled" onclick="selecionarAbaEntregador('cancelled')" class="inline-flex min-w-0 cursor-pointer items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-[11px] font-semibold text-slate-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 sm:gap-2 sm:px-2 sm:text-xs">
+                                    <span>Canceladas</span><span id="courier-tab-cancelled-count" class="rounded-full bg-white px-1.5 py-0.5 text-[10px]">0</span>
+                                </button>
+                                <button id="courier-tab-pending" type="button" role="tab" data-delivery-tab="pending" aria-selected="true" aria-controls="courier-delivery-tab-pending" onclick="selecionarAbaEntregador('pending')" class="inline-flex min-w-0 cursor-pointer items-center justify-center gap-1 rounded-lg bg-white px-1.5 py-2 text-[11px] font-bold text-brand-700 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 sm:gap-2 sm:px-2 sm:text-xs">
+                                    <span>Pendentes</span><span id="courier-tab-pending-count" class="rounded-full bg-brand-50 px-1.5 py-0.5 text-[10px]">0</span>
+                                </button>
+                                <button id="courier-tab-scheduled" type="button" role="tab" data-delivery-tab="scheduled" aria-selected="false" aria-controls="courier-delivery-tab-scheduled" onclick="selecionarAbaEntregador('scheduled')" class="inline-flex min-w-0 cursor-pointer items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-[11px] font-semibold text-slate-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 sm:gap-2 sm:px-2 sm:text-xs">
+                                    <span>Programadas</span><span id="courier-tab-scheduled-count" class="rounded-full bg-white px-1.5 py-0.5 text-[10px]">0</span>
+                                </button>
+                            </div>
+                            <div id="courier-delivery-tab-cancelled" role="tabpanel" aria-labelledby="courier-tab-cancelled" class="hidden space-y-3">
+                                <div id="container-pedidos-cancelados" class="space-y-3"></div>
+                            </div>
+                            <div id="courier-delivery-tab-pending" role="tabpanel" aria-labelledby="courier-tab-pending" class="space-y-4">
+                                <p id="courier-pending-active-hint" class="hidden rounded-xl bg-slate-50 p-4 text-sm text-slate-600">Você tem uma entrega programada em andamento. Acompanhe-a na aba Programadas.</p>
+                                <div id="courier-active-pending-slot"></div>
+                                <div id="courier-available-orders-section" class="rounded-2xl border border-slate-200 p-4">
+                                    <div class="mb-3 flex items-center justify-between"><h3 class="font-bold text-slate-900">Solicitações disponíveis</h3><span id="badge-count-disponiveis" class="rounded-full bg-brand-100 px-2.5 py-0.5 text-xs font-bold text-brand-700">0</span></div>
+                                    <div id="container-pedidos-disponiveis" class="max-h-72 space-y-3 overflow-y-auto pr-1 custom-scrollbar"></div>
+                                </div>
+                            </div>
+                            <div id="courier-delivery-tab-scheduled" role="tabpanel" aria-labelledby="courier-tab-scheduled" class="hidden space-y-4">
+                                <div id="courier-active-scheduled-slot"></div>
+                                <div id="courier-available-scheduled-section" class="rounded-2xl border border-violet-200 p-4">
+                                    <div class="mb-3 flex items-center justify-between"><h3 class="font-bold text-slate-900">Entregas programadas disponíveis</h3><span id="badge-count-programadas" class="rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-bold text-violet-700">0</span></div>
+                                    <div id="container-pedidos-programados" class="space-y-3"></div>
+                                </div>
+                            </div>
+                            <div id="container-entrega-ativa" class="hidden rounded-xl bg-slate-50 p-4 text-center text-sm text-slate-500">Nenhuma entrega em andamento.</div>
                             <div class="mb-5 grid grid-cols-3 gap-2">
                                 <div class="rounded-xl bg-slate-50 p-3"><p class="text-[10px] uppercase text-slate-500">Concluídos</p><p id="courier-earnings-paid" class="mt-1 text-sm font-black text-emerald-700">R$ 0,00</p></div>
                                 <div class="rounded-xl bg-slate-50 p-3"><p class="text-[10px] uppercase text-slate-500">Entregas</p><p id="courier-deliveries-count" class="mt-1 text-sm font-black text-brand-700">0</p></div>
                                 <div class="rounded-xl bg-slate-50 p-3"><p class="text-[10px] uppercase text-slate-500">Avaliação</p><p id="courier-rating-average" class="mt-1 text-sm font-black text-amber-600">—</p></div>
                             </div>
-                            <div class="space-y-4">
-                                <div id="courier-available-orders-section" class="rounded-2xl border border-slate-200 p-4">
-                                    <div class="mb-3 flex items-center justify-between"><h3 class="font-bold text-slate-900">Solicitações de entrega</h3><span id="badge-count-disponiveis" class="rounded-full bg-brand-100 px-2.5 py-0.5 text-xs font-bold text-brand-700">0</span></div>
-                                    <div id="container-pedidos-disponiveis" class="max-h-72 space-y-3 overflow-y-auto pr-1 custom-scrollbar"></div>
-                                </div>
-                                <div class="rounded-2xl border border-slate-200 p-4">
-                                    <h3 class="mb-3 font-bold text-slate-900">Entrega em andamento</h3>
-                                    <div id="container-entrega-ativa" class="rounded-xl bg-slate-50 p-4 text-center text-sm text-slate-500">Nenhuma entrega em andamento.</div>
-                                </div>
+                            <div class="mt-5 space-y-4">
                                 <div class="rounded-2xl border border-slate-200 p-4">
                                     <h3 class="mb-3 font-bold text-slate-900">Histórico de serviços</h3>
                                     <div id="courier-history" class="space-y-3"><p class="text-sm text-slate-500">Nenhum serviço concluído.</p></div>
