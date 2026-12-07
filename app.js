@@ -2114,7 +2114,7 @@
     async function carregarHistoricoEntregador() {
         if (!app.user || app.profile?.account_status !== 'approved' || app.courier?.approval_status !== 'approved') return;
         const [{ data: earnings, error }, { data: ratings, error: ratingError }] = await Promise.all([
-            app.client.from('courier_earnings').select('*, delivery_orders(id,pickup_address,dropoff_address,delivered_at)').eq('courier_id', app.user.id).order('created_at', { ascending: false }).limit(50),
+            app.client.from('courier_earnings').select('*').eq('courier_id', app.user.id).order('created_at', { ascending: false }).limit(50),
             app.client.from('courier_ratings').select('stars,comment,created_at,order_id').eq('courier_id', app.user.id).order('created_at', { ascending: false }).limit(50)
         ]);
         if (error) throw error;
@@ -2132,13 +2132,6 @@
                 <p class="text-sm text-slate-600 mt-1">${escapeHtml(rating.comment || 'Sem comentário.')}</p>
             </article>
         `).join('') : '<p class="text-sm text-slate-500">Ainda não há avaliações.</p>';
-        const history = document.getElementById('courier-history');
-        history.innerHTML = (earnings || []).length ? earnings.map(item => `
-            <article class="flex flex-col sm:flex-row sm:justify-between gap-2 border-b border-slate-100 pb-3 text-sm">
-                <div><strong>Pedido ${escapeHtml(item.delivery_orders.id.slice(0, 8).toUpperCase())}</strong><p class="text-xs text-slate-600">${escapeHtml(item.delivery_orders.pickup_address)} → ${escapeHtml(item.delivery_orders.dropoff_address)}</p><p class="text-xs text-slate-400">${item.delivery_orders.delivered_at ? new Date(item.delivery_orders.delivered_at).toLocaleDateString('pt-BR') : ''}</p></div>
-                <div class="sm:text-right"><strong>${money(item.amount)}</strong><p class="text-xs ${item.status === 'paid' ? 'text-emerald-700' : 'text-amber-700'}">${item.status === 'paid' ? 'Pagamento concluído' : 'Pagamento pendente'}</p></div>
-            </article>
-        `).join('') : '<p class="text-sm text-slate-500">Nenhum serviço concluído.</p>';
     }
 
     async function carregarTodosEntregadoresPixAdmin() {
