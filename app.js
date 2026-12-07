@@ -68,6 +68,10 @@
     let courierActiveOrder = null;
     let courierCancelledOrders = [];
     let courierSelectedDeliveryTab = 'pending';
+    let courierScheduledOfferLocationWatchId = null;
+    let courierScheduledOfferLocation = null;
+    let courierScheduledOfferLocationRequested = false;
+    let courierScheduledOfferRefreshTimer = null;
     let courierOfferCountdown = null;
     let courierOfferAudioContext = null;
     let courierOfferAudioResumePending = false;
@@ -335,6 +339,85 @@
         });
     }
 
+    function stopScheduledOfferLocationTracking() {
+        if (courierScheduledOfferLocationWatchId !== null && navigator.geolocation) {
+            navigator.geolocation.clearWatch(courierScheduledOfferLocationWatchId);
+        }
+        courierScheduledOfferLocationWatchId = null;
+        courierScheduledOfferLocation = null;
+        courierScheduledOfferLocationRequested = false;
+        if (courierScheduledOfferRefreshTimer !== null) {
+            clearInterval(courierScheduledOfferRefreshTimer);
+            courierScheduledOfferRefreshTimer = null;
+        }
+    }
+
+    function updateScheduledOfferLocationTracking(shouldTrack) {
+        if (!shouldTrack) {
+            stopScheduledOfferLocationTracking();
+            return;
+        }
+        if (courierScheduledOfferRefreshTimer === null) {
+            courierScheduledOfferRefreshTimer = setInterval(renderCourierDeliveryTabs, 30000);
+        }
+        if (courierScheduledOfferLocationRequested) return;
+        courierScheduledOfferLocationRequested = true;
+        if (!navigator.geolocation || !isCourierGeolocationSecure()) return;
+
+        try {
+            courierScheduledOfferLocationWatchId = navigator.geolocation.watchPosition(position => {
+                const coordinates = getValidCourierCoordinates(position?.coords?.latitude, position?.coords?.longitude);
+                courierScheduledOfferLocation = coordinates
+                    ? { coordinates, confirmedAt: Date.now() }
+                    : null;
+                renderCourierDeliveryTabs();
+            }, () => {
+                courierScheduledOfferLocation = null;
+                renderCourierDeliveryTabs();
+            }, {
+                enableHighAccuracy: true,
+                maximumAge: 5000,
+                timeout: 15000
+            });
+        } catch (error) {
+            console.warn('Não foi possível solicitar a localização para ofertas programadas.', error);
+        }
+    }
+
+    function getScheduledOfferAvailability(order, now = Date.now()) {
+        const scheduledPickupAt = new Date(order.scheduled_pickup_at).getTime();
+        const expiresAt = new Date(order.expires_at).getTime();
+        const withinTimeWindow = Number.isFinite(scheduledPickupAt)
+            && Number.isFinite(expiresAt)
+            && now >= scheduledPickupAt - 15 * 60 * 1000
+            && now <= expiresAt;
+        const pickupCoordinates = getValidCourierCoordinates(order.pickup_latitude, order.pickup_longitude);
+        const locationIsFresh = courierScheduledOfferLocation
+            && now - courierScheduledOfferLocation.confirmedAt <= 60 * 1000;
+        const withinPickupRadius = Boolean(pickupCoordinates && locationIsFresh
+            && calculateDistanceMeters(courierScheduledOfferLocation.coordinates, pickupCoordinates) <= 2000);
+
+        let notice = '';
+        if (!withinTimeWindow) {
+            notice = Number.isFinite(expiresAt) && now > expiresAt
+                ? 'O prazo para aceite encerrou.'
+                : 'Disponível perto do horário da coleta.';
+        } else if (!pickupCoordinates) {
+            notice = 'Não foi possível verificar as coordenadas da coleta.';
+        } else if (!locationIsFresh) {
+            notice = 'Ative a localização para verificar a distância da coleta.';
+        } else if (!withinPickupRadius) {
+            notice = 'Disponível a até 2 km da coleta.';
+        }
+
+        return { canAccept: withinTimeWindow && withinPickupRadius, notice };
+    }
+
+    function summarizeScheduledOfferText(value, maxLength) {
+        const text = String(value || '').trim();
+        return text.length > maxLength ? `${text.slice(0, maxLength - 1).trimEnd()}…` : text;
+    }
+
     function renderCourierDeliveryTabs() {
         const immediateOrders = courierAvailableOffers.filter(order => !order.is_scheduled);
         const scheduledOrders = courierAvailableOffers.filter(order => order.is_scheduled);
@@ -352,8 +435,33 @@
         document.getElementById('badge-count-disponiveis').textContent = String(immediateOrders.length);
         document.getElementById('badge-count-programadas').textContent = String(scheduledOrders.length);
         document.getElementById('courier-pending-active-hint').classList.toggle('hidden', !activeIsScheduled);
+        updateScheduledOfferLocationTracking(scheduledOrders.length > 0 && app.courier?.is_online);
 
-        const renderOffers = (orders, isScheduled) => orders.length ? orders.map(order => `
+        const renderOffers = (orders, isScheduled) => orders.length ? orders.map(order => {
+            if (isScheduled) {
+                const availability = getScheduledOfferAvailability(order);
+                const pickupAddress = summarizeScheduledOfferText(order.pickup_address, 90);
+                const observation = summarizeScheduledOfferText(order.notes || order.description, 80);
+                return `
+            <article class="rounded-xl border border-violet-200 bg-white p-3 shadow-sm space-y-2">
+                <div class="flex items-start justify-between gap-2">
+                    <strong class="text-sm text-brand-700">Pedido ${escapeHtml(order.id.slice(0, 8).toUpperCase())}</strong>
+                    <strong class="text-xl font-black leading-tight text-emerald-700">${money(order.courier_amount)}</strong>
+                </div>
+                <div class="flex flex-wrap gap-x-3 gap-y-1 rounded-lg bg-violet-50 px-2.5 py-2 text-[11px] text-violet-900">
+                    <p><strong>Coleta agendada:</strong> ${escapeHtml(formatOrderDateTime(order.scheduled_pickup_at))}</p>
+                    <p><strong>Expira:</strong> ${escapeHtml(formatOrderDateTime(order.expires_at))}</p>
+                </div>
+                <p class="text-xs leading-relaxed text-slate-600"><strong>Coleta:</strong> ${escapeHtml(pickupAddress || 'Endereço não informado')}</p>
+                <p class="text-xs leading-relaxed text-slate-600"><strong>Obs:</strong> ${Number(order.distance_km).toLocaleString('pt-BR')} km${observation ? ` · ${escapeHtml(observation)}` : ''}</p>
+                <div class="flex gap-2 pt-0.5">
+                    ${availability.canAccept ? `<button data-accept-id="${escapeHtml(order.id)}" ${courierActiveOrder || !app.courier?.is_online ? 'disabled' : ''} class="flex-1 rounded-lg bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">Aceitar</button>` : `<p class="flex-1 self-center text-[11px] text-slate-500">${escapeHtml(availability.notice)}</p>`}
+                    <button data-reject-id="${escapeHtml(order.id)}" class="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600">Recusar</button>
+                </div>
+            </article>
+        `;
+            }
+            return `
             <article class="rounded-xl border ${isScheduled ? 'border-violet-200' : 'border-slate-200'} bg-white p-4 shadow-sm space-y-2">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <strong class="text-sm text-brand-600">Pedido ${escapeHtml(order.id.slice(0, 8).toUpperCase())}</strong>
@@ -370,7 +478,8 @@
                     <button data-reject-id="${escapeHtml(order.id)}" class="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600">Recusar</button>
                 </div>
             </article>
-        `).join('') : `<p class="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">${isScheduled ? 'Nenhuma entrega programada disponível no momento.' : app.courier?.is_online ? 'Nenhuma solicitação imediata disponível no momento.' : 'Fique online para receber solicitações.'}</p>`;
+        `;
+        }).join('') : `<p class="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">${isScheduled ? 'Nenhuma entrega programada disponível no momento.' : app.courier?.is_online ? 'Nenhuma solicitação imediata disponível no momento.' : 'Fique online para receber solicitações.'}</p>`;
 
         immediateContainer.innerHTML = renderOffers(immediateOrders, false);
         scheduledContainer.innerHTML = renderOffers(scheduledOrders, true);
