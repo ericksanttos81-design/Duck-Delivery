@@ -188,6 +188,16 @@
         .courier-map-top > * {
             pointer-events: auto;
         }
+        .courier-earnings-card {
+            position: absolute;
+            top: 0;
+            left: 50%;
+            z-index: 1;
+            width: fit-content;
+            max-width: min(220px, calc(100vw - 8rem));
+            transform: translateX(-50%);
+            text-align: center;
+        }
         .courier-delivery-sheet {
             position: absolute;
             z-index: 30;
@@ -589,7 +599,7 @@
                         <button type="button" onclick="alternarPainelEntregador('entregas')" aria-label="Abrir entregas e histórico" class="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-slate-800 shadow-lg">
                             <i class="fa-solid fa-bars text-lg" aria-hidden="true"></i>
                         </button>
-                        <div class="rounded-2xl bg-white px-4 py-2.5 shadow-lg">
+                        <div class="courier-earnings-card rounded-2xl bg-white px-3 py-2 text-center shadow-lg">
                             <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Ganhos pendentes</p>
                             <p id="courier-earnings-pending" class="text-xl font-black text-slate-900">R$ 0,00</p>
                         </div>
