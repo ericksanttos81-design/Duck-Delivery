@@ -14,6 +14,7 @@
         in_transit: 'Em trajeto',
         delivered: 'Entregue',
         cancelled: 'Cancelado',
+        expired: 'Expirado',
         aguardando_entregador: 'Aguardando entregador',
         entregador_a_caminho: 'A caminho da coleta',
         objeto_coletado: 'Produto retirado',
@@ -73,11 +74,13 @@
     const courierDeliveryFinalizations = new Set();
     let clientLocationChannel = null;
     let clientOrdersChannel = null;
+    let courierOrdersChannel = null;
     let clientTrackingOrderId = null;
     let clientTrackingVehicleType = null;
     let clientCourierMarker = null;
     let clientLocationUpdatedAt = 0;
     let clientOrdersRefreshTimer = null;
+    let courierOrdersRefreshTimer = null;
     const markerAnimations = new WeakMap();
     let legalModalTrigger = null;
     let loginSuccessMessageTimeout = null;
@@ -125,6 +128,10 @@
 
     function money(value) {
         return Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function formatOrderDateTime(value) {
+        return new Date(value).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
     }
 
     function fail(error, context) {
@@ -190,8 +197,12 @@
         stopClientLocationTracking();
         removeRealtimeChannel(clientOrdersChannel);
         clientOrdersChannel = null;
+        removeRealtimeChannel(courierOrdersChannel);
+        courierOrdersChannel = null;
         if (clientOrdersRefreshTimer) clearTimeout(clientOrdersRefreshTimer);
         clientOrdersRefreshTimer = null;
+        if (courierOrdersRefreshTimer) clearTimeout(courierOrdersRefreshTimer);
+        courierOrdersRefreshTimer = null;
         app.user = session?.user || null;
         app.profile = null;
         app.courier = null;
@@ -231,6 +242,7 @@
         if (app.profile?.role === 'courier' && !roleIsAdmin()) {
             await switchTab('entregador');
             if (app.profile.account_status === 'approved' && app.courier?.approval_status === 'approved') {
+                subscribeCourierOrderUpdates();
                 app.refreshTimer = setInterval(() => {
                     Promise.all([carregarPedidosDisponiveisEntregador(), carregarEntregaAtivaEntregador()])
                         .catch(error => fail(error, 'Erro ao atualizar entregas'));
@@ -446,6 +458,8 @@
         }
 
         const distance = Number(order.distance_km);
+        const scheduledInfo = document.getElementById('courier-offer-scheduled-info');
+        const isScheduled = Boolean(order.is_scheduled);
         document.getElementById('courier-offer-amount').textContent = money(order.courier_amount);
         document.getElementById('courier-offer-distance').textContent = `${Number.isFinite(distance) ? distance.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'} km`;
         document.getElementById('courier-offer-pickup-name').textContent = 'Ponto de coleta';
@@ -453,6 +467,23 @@
         document.getElementById('courier-offer-dropoff-address').textContent = order.dropoff_address;
         document.getElementById('courier-offer-vehicle').textContent = order.vehicle_type === 'bicycle' ? 'Bicicleta' : 'Motocicleta';
         document.getElementById('courier-offer-id').textContent = `#${order.id}`;
+        scheduledInfo.classList.toggle('hidden', !isScheduled);
+        if (isScheduled) {
+            document.getElementById('courier-offer-scheduled-pickup').textContent = formatOrderDateTime(order.scheduled_pickup_at);
+            document.getElementById('courier-offer-scheduled-expiry').textContent = formatOrderDateTime(order.expires_at);
+            document.getElementById('courier-offer-countdown').textContent = '—';
+            document.getElementById('courier-offer-availability-label').textContent = 'até expirar';
+            stopCourierOfferCountdown();
+            courierOfferCountdown = {
+                orderId: order.id,
+                deadline: new Date(order.expires_at).getTime(),
+                interval: null,
+                finished: false
+            };
+            ringCourierOffer(order.id);
+        } else {
+            document.getElementById('courier-offer-availability-label').textContent = 'disponível';
+        }
         document.getElementById('courier-offer-accept').onclick = () => {
             stopCourierOfferCountdown(order.id);
             window.aceitarPedido(order.id);
@@ -461,7 +492,7 @@
             stopCourierOfferCountdown(order.id);
             window.recusarPedido(order.id);
         };
-        startCourierOfferCountdown(order.id);
+        if (!isScheduled) startCourierOfferCountdown(order.id);
     }
 
     function showNextCourierOffer() {
@@ -1002,6 +1033,28 @@
             });
     }
 
+    function subscribeCourierOrderUpdates() {
+        if (!app.user || app.profile?.role !== 'courier') return;
+        removeRealtimeChannel(courierOrdersChannel);
+        courierOrdersChannel = app.client.channel(`courier-orders-${app.user.id}`)
+            .on('postgres_changes', {
+                event: '*',
+                schema: 'public',
+                table: 'delivery_orders'
+            }, () => {
+                if (courierOrdersRefreshTimer) clearTimeout(courierOrdersRefreshTimer);
+                courierOrdersRefreshTimer = setTimeout(() => {
+                    Promise.all([carregarPedidosDisponiveisEntregador(), carregarEntregaAtivaEntregador()])
+                        .catch(error => fail(error, 'Erro ao atualizar ofertas em tempo real'));
+                }, 250);
+            })
+            .subscribe((status, error) => {
+                if ((status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') && error) {
+                    console.error('Falha no canal Realtime das ofertas do entregador.', error);
+                }
+            });
+    }
+
     async function acompanharPedidoCliente(orderId) {
         const order = app.orders.find(item => item.id === orderId);
         if (!order) {
@@ -1461,10 +1514,12 @@
             const canTrack = Boolean(order.courier_id && ACTIVE_STATUSES.includes(order.status));
             tr.innerHTML = `
                 <td class="py-3 px-4 font-bold text-brand-600">${escapeHtml(code)}</td>
-                <td class="py-3 px-4"><p class="font-medium text-slate-800">${escapeHtml(order.pickup_address)}</p><p class="text-xs text-slate-400">↳ ${escapeHtml(order.dropoff_address)}</p></td>
+                <td class="py-3 px-4"><p class="font-medium text-slate-800">${escapeHtml(order.pickup_address)}</p><p class="text-xs text-slate-400">↳ ${escapeHtml(order.dropoff_address)}</p>${order.is_scheduled ? `<p class="mt-1 text-[11px] font-semibold text-violet-700">Entrega programada · coleta ${escapeHtml(formatOrderDateTime(order.scheduled_pickup_at))}</p>` : ''}</td>
                 <td class="py-3 px-4 capitalize">${order.vehicle_type === 'motorcycle' ? 'Motocicleta' : 'Bicicleta'}</td>
                 <td class="py-3 px-4 font-bold text-slate-900">${money(order.total_amount)}</td>
-                <td class="py-3 px-4">${escapeHtml(STATUS_LABELS[order.status] || order.status)}</td>
+                <td class="py-3 px-4">${order.status === 'expired'
+                    ? '<span class="rounded-full bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-700">Expirado</span>'
+                    : escapeHtml(STATUS_LABELS[order.status] || order.status)}</td>
                 <td class="py-3 px-4 text-right">${canTrack ? `<button data-track-id="${escapeHtml(order.id)}" class="text-xs text-emerald-700 hover:underline">Acompanhar</button>` : order.status === 'pending' ? `<button data-cancel-id="${escapeHtml(order.id)}" class="text-xs text-rose-500 hover:underline">Cancelar</button>` : canRate ? `<button data-rate-id="${escapeHtml(order.id)}" class="text-xs text-brand-600 hover:underline">Avaliar entregador</button>` : '—'}</td>
             `;
             tbody.appendChild(tr);
@@ -1496,9 +1551,26 @@
         }
         const form = document.getElementById('form-pedido');
         if (!form.reportValidity()) return;
+        const isScheduled = document.getElementById('entrega-programada').checked;
+        let scheduledPickupAt = null;
+        let expiresAt = null;
+        if (isScheduled) {
+            const pickupValue = document.getElementById('horario-coleta-programado').value;
+            scheduledPickupAt = new Date(pickupValue);
+            if (!pickupValue || Number.isNaN(scheduledPickupAt.getTime()) || scheduledPickupAt.getTime() <= Date.now()) {
+                showMessage('Escolha um horário futuro para a coleta programada.', 'error');
+                return;
+            }
+            const expirationMinutes = Number(document.getElementById('prazo-expiracao-programado').value);
+            expiresAt = new Date(scheduledPickupAt.getTime() + expirationMinutes * 60 * 1000);
+        }
 
         try {
             await buscarEAtualizarRota();
+            if (isScheduled && scheduledPickupAt.getTime() <= Date.now()) {
+                showMessage('O horário programado precisa continuar no futuro até a criação do pedido.', 'error');
+                return;
+            }
             const distance = Number(document.getElementById('distancia-simulated').value);
             const vehicle = app.selectedVehicle;
             const payload = {
@@ -1512,17 +1584,36 @@
                 pickup_latitude: coordsOrigem?.[0] ?? null,
                 pickup_longitude: coordsOrigem?.[1] ?? null,
                 dropoff_latitude: coordsDestino?.[0] ?? null,
-                dropoff_longitude: coordsDestino?.[1] ?? null
+                dropoff_longitude: coordsDestino?.[1] ?? null,
+                is_scheduled: isScheduled,
+                scheduled_pickup_at: scheduledPickupAt?.toISOString() ?? null,
+                expires_at: expiresAt?.toISOString() ?? null
             };
             const { data, error } = await app.client.from('delivery_orders').insert(payload).select().single();
             if (error) throw error;
             form.reset();
+            window.atualizarEntregaProgramada(false);
             if (typeof window.selecionarVeiculo === 'function') window.selecionarVeiculo('moto');
             await carregarPedidosCliente();
-            showMessage(`Solicitação ${data.id.slice(0, 8).toUpperCase()} criada. O valor final foi calculado pelo sistema.`, 'success');
+            const orderLabel = data.id.slice(0, 8).toUpperCase();
+            const confirmation = isScheduled
+                ? `Solicitação ${orderLabel} programada para ${formatOrderDateTime(data.scheduled_pickup_at)}. O prazo para aceite termina às ${formatOrderDateTime(data.expires_at)}.`
+                : `Solicitação ${orderLabel} criada. O valor final foi calculado pelo sistema.`;
+            showMessage(confirmation, 'success');
         } catch (error) {
             fail(error, 'Não foi possível criar o pedido');
         }
+    }
+
+    function atualizarEntregaProgramada(enabled) {
+        const options = document.getElementById('entrega-programada-opcoes');
+        const pickupInput = document.getElementById('horario-coleta-programado');
+        if (!options || !pickupInput) return;
+        options.classList.toggle('hidden', !enabled);
+        options.classList.toggle('grid', enabled);
+        pickupInput.required = enabled;
+        const minimum = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+        pickupInput.min = minimum;
     }
 
     async function cancelarPedido(id) {
@@ -1774,7 +1865,9 @@
         if (error) throw error;
         if (responseError) throw responseError;
         const rejected = new Set((responses || []).map(response => response.order_id));
-        const available = (orders || []).filter(order => !rejected.has(order.id));
+        const now = Date.now();
+        const available = (orders || []).filter(order => !rejected.has(order.id)
+            && (!order.is_scheduled || new Date(order.expires_at).getTime() > now));
         courierAvailableOffers = available;
         badge.textContent = String(available.length);
         const navBadge = document.getElementById('courier-nav-order-count');
@@ -1787,6 +1880,7 @@
         container.innerHTML = available.map(order => `
             <article class="border border-slate-200 rounded-xl p-4 space-y-2">
                 <div class="flex justify-between gap-2"><strong class="text-sm text-brand-600">Pedido ${escapeHtml(order.id.slice(0, 8).toUpperCase())}</strong><strong class="text-sm text-emerald-700">${money(order.courier_amount)}</strong></div>
+                ${order.is_scheduled ? `<div class="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-900"><strong class="inline-flex items-center gap-1"><i class="fa-solid fa-calendar-check"></i> Entrega Programada</strong><p class="mt-1"><strong>Coleta:</strong> ${escapeHtml(formatOrderDateTime(order.scheduled_pickup_at))}</p><p><strong>Expira:</strong> ${escapeHtml(formatOrderDateTime(order.expires_at))}</p></div>` : ''}
                 <p class="text-xs text-slate-600"><strong>Coleta:</strong> ${escapeHtml(order.pickup_address)}</p>
                 <p class="text-xs text-slate-600"><strong>Destino:</strong> ${escapeHtml(order.dropoff_address)}</p>
                 <p class="text-xs text-slate-600"><strong>Distância estimada:</strong> ${Number(order.distance_km).toLocaleString('pt-BR')} km · ${order.vehicle_type === 'motorcycle' ? 'Motocicleta' : 'Bicicleta'}</p>
@@ -1846,12 +1940,16 @@
             collected: ['in_transit', 'Iniciar trajeto'],
             in_transit: ['delivered', 'Confirmar entrega concluída']
         }[data.status];
+        const awaitingScheduledPickup = data.status === 'accepted'
+            && data.is_scheduled
+            && new Date(data.scheduled_pickup_at).getTime() > Date.now();
+        const nextStepLabel = awaitingScheduledPickup ? 'Aguardar horário da coleta' : nextStep[1];
         container.className = 'bg-white border-2 border-emerald-500 rounded-xl p-5 space-y-4';
         container.innerHTML = `
             <div class="flex justify-between items-center"><strong>Pedido ${escapeHtml(data.id.slice(0, 8).toUpperCase())}</strong><span class="text-xs font-semibold text-brand-700">${escapeHtml(STATUS_LABELS[data.status])}</span></div>
-            <div class="text-xs space-y-1 text-slate-600"><p><strong>Coleta:</strong> ${escapeHtml(data.pickup_address)}</p><p><strong>Destino:</strong> ${escapeHtml(data.dropoff_address)}</p><p><strong>Produto:</strong> ${escapeHtml(data.description)}</p><p><strong>Distância:</strong> ${Number(data.distance_km).toLocaleString('pt-BR')} km</p><p><strong>Valor oferecido:</strong> ${money(data.courier_amount)}</p>${data.notes ? `<p><strong>Instruções:</strong> ${escapeHtml(data.notes)}</p>` : ''}</div>
+            <div class="text-xs space-y-1 text-slate-600"><p><strong>Coleta:</strong> ${escapeHtml(data.pickup_address)}</p>${data.is_scheduled ? `<p><strong>Horário programado:</strong> ${escapeHtml(formatOrderDateTime(data.scheduled_pickup_at))}</p>` : ''}<p><strong>Destino:</strong> ${escapeHtml(data.dropoff_address)}</p><p><strong>Produto:</strong> ${escapeHtml(data.description)}</p><p><strong>Distância:</strong> ${Number(data.distance_km).toLocaleString('pt-BR')} km</p><p><strong>Valor oferecido:</strong> ${money(data.courier_amount)}</p>${data.notes ? `<p><strong>Instruções:</strong> ${escapeHtml(data.notes)}</p>` : ''}</div>
             <button type="button" data-open-navigation class="w-full border border-brand-600 text-brand-700 hover:bg-brand-50 text-sm font-bold py-2.5 rounded-lg"><i class="fa-solid fa-diamond-turn-right mr-1"></i>Navegar no GPS</button>
-            <button data-next-status="${nextStep[0]}" class="w-full bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold py-2.5 rounded-lg">${nextStep[1]}</button>
+            <button data-next-status="${nextStep[0]}" ${awaitingScheduledPickup ? 'disabled' : ''} class="w-full bg-brand-600 hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-slate-400 text-white text-sm font-bold py-2.5 rounded-lg">${nextStepLabel}</button>
         `;
         if (!document.getElementById('courier-delivery-panel').classList.contains('hidden')) showNextCourierOffer();
         container.querySelector('[data-open-navigation]').addEventListener('click', () => {
@@ -2585,6 +2683,7 @@
     window.switchTab = tab => switchTab(tab).catch(error => fail(error, 'Não foi possível abrir esta área'));
     window.selecionarAbaAdmin = section => selecionarAbaAdmin(section, true);
     window.criarPedido = criarPedido;
+    window.atualizarEntregaProgramada = atualizarEntregaProgramada;
     window.cancelarPedido = safely(cancelarPedido, 'Não foi possível cancelar o pedido');
     window.carregarPedidosCliente = () => carregarPedidosCliente().catch(error => fail(error, 'Erro ao carregar pedidos'));
     window.carregarTarifasNoForm = carregarTarifasNoForm;
@@ -2633,6 +2732,7 @@
     };
 
     window.addEventListener('DOMContentLoaded', () => {
+        atualizarEntregaProgramada(false);
         window.addEventListener('pointerdown', prepareCourierOfferAudio, { passive: true });
         window.addEventListener('touchstart', prepareCourierOfferAudio, { passive: true });
         window.addEventListener('keydown', prepareCourierOfferAudio);
